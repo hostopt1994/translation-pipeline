@@ -119,12 +119,16 @@ def text_for_unit(row, corpus, source_name):
     keys=sorted(k for k in corpus if a<=k<=b)
     if not keys or keys[0]!=a or keys[-1]!=b:
         raise ValueError(f'Original language text missing beginning or ending of {row["reference"]}')
+    lines=[f'{ch}:{v} {corpus[(ch,v)]}' for ch,v in keys]
+    gaps=[]
     for k,next_k in zip(keys,keys[1:]):
-        if k[0]==next_k[0] and next_k[1]!=k[1]+1:
-            raise ValueError(f'Missing source verse between {k} and {next_k}')
+        if k[0]==next_k[0] and next_k[1]>k[1]+1:
+            gaps.extend((k[0],v) for v in range(k[1]+1,next_k[1]))
+    gap_note=(f'\nSOURCE VERSE NUMBERING NOTE: This source has no text at these verse addresses: '
+              f'{", ".join(f"{ch}:{v}" for ch,v in gaps)}. Do not invent translation text for them.' if gaps else '')
     return (f'PRIMARY ORIGINAL-LANGUAGE TEXT — {source_name}. Use this as your translation evidence; '
             f'do not use English, Latin, or Greek translations of a Hebrew composition.\n'
-            +'\n'.join(f'{ch}:{v} {corpus[(ch,v)]}' for ch,v in keys))
+            +'\n'.join(lines)+gap_note)
 
 def parse_verse(s):
     m = VERSE_RE.fullmatch(s.strip())
@@ -420,7 +424,7 @@ def codex_translation_prompt(row, prompt):
 
 Use only the complete translation instruction and original-language evidence below. Do not inspect files, use tools, or run commands.
 
-Translate the requested complete unit and return a JSON object matching the supplied schema. The translation field must contain the full translation, including its explanatory notes. Segments must reproduce the translation field exactly, in order, without adding, omitting, or rewriting words; split at sentence boundaries where possible and anchor each complete sentence to the most precise verse range. Segments must cover the entire unit without gaps or overlap. Put each explanatory note in notes and anchor it to the most precise verse range; use an empty array if there are no notes.
+Translate the requested complete unit and return a JSON object matching the supplied schema. The translation field must contain the full translation, including its explanatory notes. Segments must reproduce the translation field exactly, in order, without adding, omitting, or rewriting words; split at sentence boundaries where possible and anchor each complete sentence to the most precise verse range. Adjacent sentences may use overlapping verse ranges when both belong to the same verses; keep sentences in text order and let the application combine those ranges. Segments must cover the entire unit without gaps or out-of-order text. Put each explanatory note in notes and anchor it to the most precise verse range; use an empty array if there are no notes.
 
 TRANSLATION INSTRUCTION AND SOURCE EVIDENCE:
 {prompt}'''
@@ -440,9 +444,9 @@ def index_prompt(row, raw):
 Bible passage: {row['reference']} (from {row['start']} to {row['end']}).
 Return chronological segments of the translated prose and separate explanatory notes.
 Anchor every segment and note to the most precise valid verse address(es) in chapter:verse form.
-If a sentence spans several verses, KEEP IT INTACT as one segment spanning those verses; never invent verse-by-verse sentences.
+If a sentence spans several verses, KEEP IT INTACT as one segment spanning those verses; never invent verse-by-verse sentences. Adjacent sentences may have overlapping verse ranges when they share verses; keep them in text order and the application will combine their ranges.
 Do not add, reinterpret, or rewrite content. Preserve the original translation wording.
-Segments must collectively cover all verses in the passage, in order, without overlap or gaps.
+After adjacent overlapping sentence ranges are combined, the segments must cover all verses in order without gaps.
 A verse span can be single or multiple verses, but do not invent missing text or skip passages.
 Notes are only the source response's notes; if there are none, return [].
 If source material does not clearly identify a note's verse, attach it to the complete translation unit.
@@ -464,6 +468,7 @@ def verse_range(start,end):
 
 
 def validate_structure(data,row):
+    coalesce_overlapping_segments(data)
     if not isinstance(data,dict) or not isinstance(data.get('segments'),list) or not isinstance(data.get('notes'),list):
         raise ValueError('Invalid structured response')
     minref,maxref=parse_verse(row['start']),parse_verse(row['end'])
@@ -493,6 +498,30 @@ def validate_structure(data,row):
         if not (minref<=a<=b<=maxref):raise ValueError('Note outside unit')
         if not isinstance(note['note'],str) or not note['note'].strip():raise ValueError('Empty note')
         if not isinstance(note['term'],str):raise ValueError('Invalid note term')
+
+
+def coalesce_overlapping_segments(data):
+    """Join adjacent, chronologically ordered segments with overlapping ranges."""
+    if not isinstance(data,dict) or not isinstance(data.get('segments'),list):return
+    merged=[]
+    for segment in data['segments']:
+        combined=False
+        if (merged and isinstance(segment,dict) and isinstance(merged[-1],dict)
+                and isinstance(segment.get('text'),str) and isinstance(merged[-1].get('text'),str)):
+            try:
+                prior_start,prior_end=parse_verse(merged[-1]['start_verse']),parse_verse(merged[-1]['end_verse'])
+                start,end=parse_verse(segment['start_verse']),parse_verse(segment['end_verse'])
+            except (KeyError,TypeError,ValueError):
+                pass
+            else:
+                if prior_start<=start<=prior_end and start<=end:
+                    left=merged[-1]['text'];right=segment['text']
+                    joiner='' if not left or not right or left[-1].isspace() or right[0].isspace() else ' '
+                    merged[-1]['text']=left+joiner+right
+                    if end>prior_end:merged[-1]['end_verse']=segment['end_verse']
+                    combined=True
+        if not combined:merged.append(segment)
+    data['segments']=merged
 
 
 def store_structure(db, tid, row, data, response_id):
@@ -678,7 +707,7 @@ def lookup(args):
             print(f'NOTE {term}: {note}')
 
 
-def main(argv=None):
+def main(argv=None,raise_errors=False):
     p=argparse.ArgumentParser(description='Translate a units_*.csv into resumable verse-indexed SQLite data.')
     p.add_argument('csv',type=Path,nargs='?',help='Input units_<book>.csv')
     p.add_argument('--db',type=Path,default=Path('translations.sqlite'))
@@ -710,6 +739,7 @@ def main(argv=None):
         if args.csv is None:p.error('Supply an input units CSV or --lookup')
         return run(args)
     except (OSError,ValueError,RuntimeError,sqlite3.Error) as e:
+        if raise_errors:raise
         p.exit(1,f'Error: {e}\n')
 
 if __name__=='__main__':main()
