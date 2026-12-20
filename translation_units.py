@@ -223,22 +223,46 @@ def build_units(verses,initial,secondary,lang,second_lang,max_words,min_words,ps
   hebrew_letters=('aleph','bet','gimel','dalet','he','vav','zayin','het','tet','yod','kaf',
                   'lamed','mem','nun','samekh','ayin','pe','tsadi','qof','resh','shin','tav')
   for chapter,items in grouped.items():
-   sections=[items[i:i+8] for i in range(0,len(items),8)] if chapter==119 else [items]
-   for section_index,section in enumerate(sections):
+   oversized_chapter=chapter!=119 and sum(len(text.split()) for _,text in items)>max_words
+   if chapter==119:
+    sections=[(items[i:i+8],None) for i in range(0,len(items),8)]
+   elif not oversized_chapter:
+    sections=[(items,None)]
+   else:
+    keys=[key for key,_ in items]
+    cut_info={key:(score,cues) for key,score,cues in
+              choose_cuts(keys,verses,secondary,lang,max_words,min_words,second_lang)}
+    sections=[];section_start=0
+    for i,(key,_) in enumerate(items):
+     if key in cut_info or i==len(items)-1:
+      sections.append((items[section_start:i+1],cut_info.get(key)))
+      section_start=i+1
+   for section_index,(section,cut) in enumerate(sections):
     original=' '.join(text for _,text in section)
     if chapter==119:
      letter=hebrew_letters[section_index] if section_index<len(hebrew_letters) else f'section {section_index+1}'
      boundary_type='alphabetic_stanza_boundary'
      evidence=f'Psalm 119 Hebrew acrostic: {letter}'
      note='Psalm 119 is an alphabetic acrostic with one eight-verse stanza per Hebrew letter.'
+    elif cut:
+      score,cues=cut
+      boundary_type='linguistic_cue' if score>=3 else 'size_constrained_low_confidence'
+      evidence=f'Psalm {chapter} verse boundary after {section[-1][0][1]}; '+(','.join(cues) or 'no strong linguistic cue')
+      note=f'Psalm {chapter} exceeds the {max_words}-word unit limit and is split into verse-bounded translation chunks.'
     else:
-     boundary_type='chapter_boundary';evidence=f'chapter {chapter}'
-     note='Psalms are translated one complete chapter per unit, except for Psalm 119 acrostic stanzas.'
+      boundary_type='chapter_boundary';evidence=f'chapter {chapter}'
+      if chapter==119:note='Psalm 119 is divided into eight-verse Hebrew-alphabet stanzas.'
+      elif oversized_chapter and len(sections)>1:note=f'Final chunk of Psalm {chapter}; earlier portions were split because the chapter exceeds {max_words} words.'
+      elif oversized_chapter:note=f'Psalm {chapter} exceeds {max_words} words, but verse boundaries did not allow further size-based cuts.'
+      else:note=f'Psalm {chapter} fits within the {max_words}-word unit limit and remains one chapter unit.'
+    word_count=len(original.split())
+    status=('oversize_single_verse' if len(section)==1 else 'oversize_chapter_unit') if word_count>max_words else (
+      'review_recommended' if boundary_type=='size_constrained_low_confidence' else 'provisional')
     units.append({'book':'','unit':len(units)+1,'start':fmt(section[0][0]),'end':fmt(section[-1][0]),
-     'verses':len(section),'words':len(original.split()),'primary_language':lang,
+     'verses':len(section),'words':word_count,'primary_language':lang,
      'secondary_language':second_lang if any(key in secondary for key,_ in section) else '',
      'boundary_type':boundary_type,'boundary_evidence':evidence,'boundary_note':note,
-     'status':'oversize_chapter_unit' if len(original.split())>max_words else 'provisional'})
+     'status':status})
   return units
  keys=list(verses);cut_map={k:(kind,mark,'documented_or_editorial') for k,(kind,mark) in initial.items() if k in keys[:-1]}
  spans=[];start=0

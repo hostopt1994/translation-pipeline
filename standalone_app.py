@@ -98,12 +98,21 @@ def parse_passage_reference(value):
 INLINE=re.compile(r'\[([^\]]+)]\((https?://[^)]+)\)|\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\ue000(\d+)\ue001|\[(\d+)\]|\[([A-Za-z])\]')
 
 def strip_unpaired_asterisks(text):
+    superscripts='⁰¹²³⁴⁵⁶⁷⁸⁹'
+    def marker_ends(index):
+        return (text[index]=='\ue001' or text[index] in superscripts or text[index]==']'
+                and re.search(r'\[(?:\d+|[A-Za-z])\]$',text[:index+1]) is not None)
+    def has_emphasis_content(start,end):
+        content=text[start:end]
+        content=re.sub(r'\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\]','',content)
+        return bool(content.strip())
     kept=set();i=0
     while i<len(text):
         if text[i]!='*':i+=1;continue
         if text.startswith('**',i):
             close=text.find('**',i+2)
-            if close>i+2 and not text[i+2].isspace() and not text[close-1].isspace():
+            if (close>i+2 and not text[i+2].isspace() and not text[close-1].isspace()
+                    and has_emphasis_content(i+2,close)):
                 kept.update((i,i+1,close,close+1));i=close+2;continue
             i+=2;continue
         if i+1<len(text) and not text[i+1].isspace():
@@ -112,7 +121,8 @@ def strip_unpaired_asterisks(text):
                 close=text.find('*',close)
                 if close<0:break
                 if text.startswith('**',close):close+=2;continue
-                if close>i+1 and not text[close-1].isspace():
+                if (close>i+1 and (not text[close-1].isspace() or marker_ends(close-1))
+                        and has_emphasis_content(i+1,close)):
                     kept.update((i,close));i=close+1;break
                 close+=1
             else:close=-1
@@ -120,11 +130,68 @@ def strip_unpaired_asterisks(text):
         i+=1
     return ''.join(ch for index,ch in enumerate(text) if ch!='*' or index in kept)
 
-def inline_markup(text,footnotes=None,ref_counts=None):
+def emphasis_text_map(value):
+    """Return visible, normalized text and offsets into the original markup."""
+    visible=[];offsets=[];i=0
+    while i<len(value):
+        marker=re.match(r'\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\]',value[i:])
+        if marker:
+            i+=len(marker.group());continue
+        if value[i] in '*_`#':
+            i+=1;continue
+        visible.append(value[i]);offsets.append(i);i+=1
+    normalized=[];mapping=[];space=False
+    for char,offset in zip(visible,offsets):
+        if char.isspace():
+            if normalized and not space:
+                normalized.append(' ');mapping.append(offset);space=True
+        else:
+            folded=char.casefold()
+            normalized.extend(folded);mapping.extend([offset]*len(folded));space=False
+    if normalized and normalized[-1]==' ':normalized.pop();mapping.pop()
+    return ''.join(normalized),mapping
+
+def restore_emphasis(raw,spans):
+    """Restore raw italics on indexed spans when the index pass dropped them."""
+    if not raw or not spans:return spans
+    cleaned=strip_unpaired_asterisks(raw)
+    emphasis=re.compile(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)',re.S)
+    restored=[list(span) for span in spans]
+    cursors=[0]*len(restored)
+    for match in emphasis.finditer(cleaned):
+        content=match.group(1)
+        target_mark='*'
+        needle,_=emphasis_text_map(content)
+        if not needle:continue
+        for index,span in enumerate(restored):
+            visible,mapping=emphasis_text_map(span[2])
+            start=visible.find(needle,cursors[index])
+            if start<0:continue
+            end=start+len(needle)
+            if end>len(mapping):continue
+            first,last=mapping[start],mapping[end-1]+1
+            if '*' in span[2][first:last]:
+                cursors[index]=end;break
+            span[2]=span[2][:first]+target_mark+span[2][first:last]+target_mark+span[2][last:]
+            cursors[index]=end
+            break
+    return [tuple(span) for span in restored]
+
+def restore_note_emphasis(raw,notes):
+    """Restore italics from the raw notes section into indexed note fields."""
+    heading=re.search(r'(?im)^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?Notes(?:\*\*|__)?[ \t]*$',raw or '')
+    if not heading or not notes:return
+    fields=[]
+    for note in notes:
+        fields.append((str(note['ordinal']),str(note['ordinal']),note['term']))
+        fields.append((str(note['ordinal']),str(note['ordinal']),note['note']))
+    restored=restore_emphasis(raw[heading.end():],fields)
+    for index,note in enumerate(notes):
+        note['term']=restored[index*2][2]
+        note['note']=restored[index*2+1][2]
+
+def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
-    marker=r'(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\])'
-    text=re.sub(r'\*(?='+marker+r')','',text)
-    text=re.sub(r'('+marker+r')\*',r'\1',text)
     text=strip_unpaired_asterisks(text)
     def escaped_text(value):
         return html.escape(value).replace('\r\n','\n').replace('\r','\n').replace('\n','<br>')
@@ -149,8 +216,11 @@ def inline_markup(text,footnotes=None,ref_counts=None):
         if m.group(1) is not None:
             previous_footnote=False;previous_footnote_number=None
             out.append(f'<a href="{html.escape(m.group(2),quote=True)}" rel="noreferrer">{html.escape(m.group(1))}</a>')
-        elif m.group(3) is not None or m.group(4) is not None: previous_footnote=False;previous_footnote_number=None;out.append('<strong>'+html.escape(m.group(3) or m.group(4))+'</strong>')
-        elif m.group(5) is not None or m.group(6) is not None: previous_footnote=False;previous_footnote_number=None;out.append('<em>'+html.escape(m.group(5) or m.group(6))+'</em>')
+        elif m.group(3) is not None or m.group(4) is not None:
+            previous_footnote=False;previous_footnote_number=None
+            content=inline_markup(m.group(3) or m.group(4),footnotes,ref_counts,allow_bold)
+            out.append('<strong>'+content+'</strong>' if allow_bold else content)
+        elif m.group(5) is not None or m.group(6) is not None: previous_footnote=False;previous_footnote_number=None;out.append('<em>'+inline_markup(m.group(5) or m.group(6),footnotes,ref_counts,allow_bold)+'</em>')
         elif m.group(7) is not None: previous_footnote=False;previous_footnote_number=None;out.append('<code>'+html.escape(m.group(7))+'</code>')
         elif m.group(8) is not None:
             number=int(m.group(8).translate(digit_map))
@@ -159,7 +229,7 @@ def inline_markup(text,footnotes=None,ref_counts=None):
                 entry=footnotes[number];target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
                 ref_key=entry[3] if len(entry)>3 else number
                 ref_counts[ref_key]=ref_counts.get(ref_key,0)+1
-                out.append(f'<sup><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
+                out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
                 previous_footnote=True;previous_footnote_number=number
             else: out.append(html.escape(m.group(8)));previous_footnote=False;previous_footnote_number=None
         if m.group(9) is not None:
@@ -169,7 +239,7 @@ def inline_markup(text,footnotes=None,ref_counts=None):
                 entry=footnotes[number];target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
                 ref_key=entry[3] if len(entry)>3 else number
                 ref_counts[ref_key]=ref_counts.get(ref_key,0)+1
-                out.append(f'<sup><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
+                out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
                 previous_footnote=True;previous_footnote_number=number
             else: out.append(str(number));previous_footnote=False;previous_footnote_number=None
         if m.group(10) is not None:
@@ -184,7 +254,7 @@ def inline_markup(text,footnotes=None,ref_counts=None):
                     entry=footnotes[number];target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
                     ref_key=entry[3] if len(entry)>3 else number
                     ref_counts[ref_key]=ref_counts.get(ref_key,0)+1
-                    out.append(f'<sup><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
+                    out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
                     previous_footnote=True;previous_footnote_number=number
             else:
                 out.append(html.escape(m.group(0)));previous_footnote=False;previous_footnote_number=None
@@ -195,32 +265,32 @@ def inline_markup(text,footnotes=None,ref_counts=None):
                 if previous_footnote and not gap:out.append('&nbsp;')
                 ref_counts[number]=ref_counts.get(number,0)+1
                 target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
-                out.append(f'<sup><a href="#{target}" id="{ref_id}-{ref_counts[number]}">{display}</a></sup>')
+                out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[number]}">{display}</a></sup>')
                 previous_footnote=True;previous_footnote_number=number
             else:
                 out.append(html.escape(m.group(0)));previous_footnote=False;previous_footnote_number=None
         pos=m.end()+(1 if skip_duplicate_punctuation else 0)
     out.append(escaped_text(text[pos:]));return ''.join(out)
 
-def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None):
+def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None,allow_bold=True):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
     rendered=[];paragraph=[]
     def flush():
         if paragraph:
-            rendered.append('<p>'+inline_markup('\n'.join(x.strip() for x in paragraph),footnotes,ref_counts)+'</p>')
+            rendered.append('<p>'+inline_markup('\n'.join(x.strip() for x in paragraph),footnotes,ref_counts,allow_bold)+'</p>')
             paragraph.clear()
     for raw in markdown.strip().splitlines():
         line=raw.rstrip()
         if not line.strip(): flush();continue
         m=re.match(r'^\s{0,3}(#{1,6})\s+(.+)$',line)
         if m:
-            flush();n=len(m.group(1));rendered.append(f'<h{n}>{inline_markup(m.group(2),footnotes,ref_counts)}</h{n}>');continue
+            flush();n=len(m.group(1));rendered.append(f'<h{n}>{inline_markup(m.group(2),footnotes,ref_counts,allow_bold)}</h{n}>');continue
         m=re.match(r'^\s*[-*+]\s+(.+)$',line)
-        if m: flush();rendered.append('<p class="bullet">•  '+inline_markup(m.group(1),footnotes,ref_counts)+'</p>');continue
+        if m: flush();rendered.append('<p class="bullet">•  '+inline_markup(m.group(1),footnotes,ref_counts,allow_bold)+'</p>');continue
         m=re.match(r'^\s*(\d+[.)])\s+(.+)$',line)
-        if m: flush();rendered.append('<p>'+html.escape(m.group(1))+'  '+inline_markup(m.group(2),footnotes,ref_counts)+'</p>');continue
+        if m: flush();rendered.append('<p>'+html.escape(m.group(1))+'  '+inline_markup(m.group(2),footnotes,ref_counts,allow_bold)+'</p>');continue
         m=re.match(r'^\s*>\s?(.*)$',line)
-        if m: flush();rendered.append('<blockquote>'+inline_markup(m.group(1),footnotes,ref_counts)+'</blockquote>');continue
+        if m: flush();rendered.append('<blockquote>'+inline_markup(m.group(1),footnotes,ref_counts,allow_bold)+'</blockquote>');continue
         if re.fullmatch(r'\s*(---+|___+|\*\*\*+)\s*',line): flush();rendered.append('<hr>');continue
         paragraph.append(line)
     flush()
@@ -295,7 +365,7 @@ def corpus_for(book):
               WHERE book=? AND status!='superseded' AND NOT EXISTS (
                 SELECT 1 FROM app_units u WHERE u.book=translations.book
                   AND u.start=translations.start_verse AND u.end=translations.end_verse)''',
-              ('Replaced by chapter-scoped Psalm translation units.',translator.utc(),book))
+              ('Replaced by verse-bounded Psalm chunks for oversized chapters.',translator.utc(),book))
         units=[(u['unit'],u['start'],u['end'],u['verses'],u['words'],u['boundary_type'],
                 u['boundary_evidence'],u['boundary_note'],u['status']) for u in rebuilt]
         return units,path,saved[0]
@@ -328,14 +398,31 @@ def verse(s):
     if not m: raise ValueError('Enter a passage such as 1:1-1:5.')
     return int(m[1]),int(m[2])
 
+def display_verse_label(start,end,current_chapter=None):
+    first,last=verse(start),verse(end)
+    if first==last:return str(first[1]) if current_chapter in (None,first[0]) else f'{first[0]}:{first[1]}'
+    if first[0]==last[0]:
+        return f'{first[1]}–{last[1]}' if current_chapter in (None,first[0]) else f'{first[0]}:{first[1]}–{last[1]}'
+    return f'{first[0]}:{first[1]}–{last[0]}:{last[1]}'
+
 def add_note_marker(text,term,ordinal,fallback=True):
-    words=re.findall(r'[^\W_]+',term,flags=re.UNICODE)
-    if not words:return text+'\ue000'+str(ordinal)+'\ue001' if fallback else None
     gap=r'(?:[^\w]+\w+){0,4}[^\w]+'
-    pattern=r'\b'+re.escape(words[0])+r'\b'+''.join(gap+r'\b'+re.escape(w)+r'\b' for w in words[1:])
-    m=re.search(pattern,text,re.IGNORECASE)
-    if not m and not fallback:return None
-    pos=m.end() if m else len(text)
+    variants=re.split(r'\s*(?:[,;]|\band\b|\bor\b)\s*',term or '',flags=re.IGNORECASE)
+    matches=[]
+    words=[]
+    for variant in variants:
+        normalized=re.sub(r"(?<=[\w])[’']s\b",'',variant,flags=re.IGNORECASE)
+        phrase_words=re.findall(r'[^\W_]+',normalized,flags=re.UNICODE)
+        words.extend(w for w in phrase_words if w.casefold() not in {'a','an','the','of','in','on','for','by','to','and','or','as'})
+        if not phrase_words:continue
+        pattern=r'\b'+re.escape(phrase_words[0])+r'\b'+''.join(gap+r'\b'+re.escape(w)+r'\b' for w in phrase_words[1:])
+        match=re.search(pattern,text,re.IGNORECASE)
+        if match:matches.append(match)
+    if not matches:
+        matches=[match for word in words if (match:=re.search(r'\b'+re.escape(word)+r'\b',text,re.IGNORECASE))]
+    match=min(matches,key=lambda item:item.start()) if matches else None
+    if not match and not fallback:return None
+    pos=match.end() if match else len(text)
     while pos<len(text) and text[pos] in '.,;:!?…”’\"\')]}':pos+=1
     return text[:pos]+'\ue000'+str(ordinal)+'\ue001'+text[pos:]
 
@@ -359,10 +446,11 @@ def group_anchored_notes(notes):
 
 def marker_ordinal(match,letter_ordinals,digit_map):
     if match.group(1) is not None:return int(match.group(1))
-    if match.group(2) is not None:return letter_ordinals.get(match.group(2).lower())
+    if match.group(2) is not None:return int(match.group(2))
+    if match.group(3) is not None:return letter_ordinals.get(match.group(3).lower())
     return int(match.group().translate(digit_map))
 
-def place_note_marker(spans,start,end,term,ordinal):
+def place_note_marker(spans,start,end,term,ordinal,fallback_start=0):
     note_start,note_end=verse(start),verse(end)
     candidates=[i for i,s in enumerate(spans)
                 if verse(s[0])<=note_end and verse(s[1])>=note_start]
@@ -376,8 +464,141 @@ def place_note_marker(spans,start,end,term,ordinal):
             spans[target][2]=marked
             return
     target=next((i for i,s in enumerate(spans)
-                 if verse(s[0])<=note_start<=verse(s[1])),candidates[0] if candidates else 0)
+                 if i>=fallback_start and verse(s[0])<=note_start<=verse(s[1])),
+                next((i for i in candidates if i>=fallback_start),candidates[0] if candidates else 0))
     spans[target][2]=add_note_marker(spans[target][2],term,ordinal)
+
+def prepare_note_markers(spans,notes,preamble='',preamble_address=None):
+    """Insert missing note references and return each note's first text position."""
+    display_spans=[list(s) for s in spans]
+    display_preamble=[preamble_address,preamble_address,preamble] if preamble and preamble_address else None
+    searchable=([display_preamble] if display_preamble else [])+display_spans
+    ordinal_groups={ordinal:n['ordinal'] for n in notes for ordinal in n['ordinals']}
+    letter_ordinals={letter:n['ordinal'] for n in notes if (letter:=note_letter(n['term']))}
+    pattern=re.compile(r'\ue000(\d+)\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[(\d+)\]|\[([A-Za-z])\]')
+    digit_map=str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')
+    explicit=set()
+    for span in searchable:
+        explicit.update(ordinal_groups.get(number,number) for marker in pattern.finditer(span[2])
+                        if (number:=marker_ordinal(marker,letter_ordinals,digit_map)) is not None)
+    for note in notes:
+        if note['ordinal'] in explicit:continue
+        for start,end in note['anchors']:
+            place_note_marker(searchable,start,end,note['term'],note['ordinal'],1 if display_preamble else 0)
+    positions={}
+    for note in notes:
+        found=None
+        for span_index,span in enumerate(searchable):
+            marker=next((m for m in pattern.finditer(span[2])
+                         if (number:=marker_ordinal(m,letter_ordinals,digit_map)) is not None
+                         and ordinal_groups.get(number,number)==note['ordinal']),None)
+            if marker:
+                found=(verse(span[0]),span_index,marker.start())
+                break
+        if found is None:
+            found=(min(verse(start) for start,_ in note['anchors']),len(searchable),note['ordinal'])
+        positions[note['ordinal']]=found
+    if display_preamble:display_preamble=searchable[0][2]
+    return display_spans,positions,display_preamble
+
+def extract_preverse_text(raw,start,spans=None):
+    """Preserve any leading non-verse text for a unit, regardless of book."""
+    if not raw:return ''
+    target=verse(start)[1]
+    source_lines=raw.splitlines(keepends=True)
+    header_index=next((i for i,line in enumerate(source_lines) if line.strip()),None)
+    if header_index is not None:
+        header_line=source_lines[header_index].strip()
+        header_text=re.sub(r'[*_`#]','',header_line).strip()
+        try:
+            _,header_chapter,header_verse,header_end=parse_passage_reference(header_text)
+        except ValueError:
+            header_chapter,header_verse,header_end=None,None,None
+        unit_start=verse(start)
+        unit_end=max((verse(span[1]) for span in spans),default=unit_start) if spans else unit_start
+        if header_verse is None:
+            is_book_chapter_header=header_chapter==unit_start[0]
+        else:
+            header_start=(header_chapter,header_verse)
+            header_last=header_end or header_start
+            is_book_chapter_header=header_start==unit_start and header_last==unit_end
+        if is_book_chapter_header:
+            source_lines.pop(header_index)
+            if spans:
+                first=spans[0]
+                prefix=re.match(r'^\s*'+re.escape(header_text)+r'(?=$|\s|[,:;])\s*',first[2],re.I)
+                if prefix:spans[0]=(first[0],first[1],first[2][prefix.end():].lstrip())
+    raw=''.join(source_lines)
+    marker=re.compile(r'^\s*(?:\*\*)?(?:\d+:)?(\d+)(?:\s*[–—-]\s*\d+)?(?:\*\*)?\s+')
+    lines=source_lines
+    for index,line in enumerate(lines):
+        match=marker.match(line)
+        if match and int(match.group(1))==target:
+            preamble=''.join(lines[:index]).strip()
+            if spans and preamble:
+                def plain(value):
+                    value=re.sub(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\ue000\d+\ue001|\[\d+\]|\[[A-Za-z]\]','',value)
+                    return re.sub(r'\s+',' ',re.sub(r'[*_`#]','',value)).strip().casefold()
+                title=plain(preamble)
+                if title:
+                    title_pattern=r'\s+'.join(re.escape(word) for word in title.split())
+                    marker_suffix=r'(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\ue000\d+\ue001|\[\d+\]|\[[A-Za-z]\])*'
+                    prefix=re.match(r'^\s*'+title_pattern+marker_suffix+r'\s*',spans[0][2],re.IGNORECASE)
+                    if prefix:
+                        first=spans[0]
+                        spans[0]=(first[0],first[1],first[2][prefix.end():].lstrip())
+            return preamble
+    return ''
+
+def split_spans_by_raw_verses(raw,spans):
+    """Split an indexed span at raw verse markers when its text covers them exactly."""
+    if not raw or not spans:return spans
+    lines=raw.splitlines(keepends=True);body_end=len(lines)
+    for index,line in enumerate(lines):
+        if (re.match(r'^\s*\*\*Notes\*\*\s*$',line,re.I)
+                or re.match(r'^\s*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])\s+\*\*[^*]+:\*\*',line)):
+            body_end=index;break
+    body=''.join(lines[:body_end])
+    marker=re.compile(r'\*\*(?:(\d+):)?(\d+)(?:\s*[–—-]\s*(?:(\d+):)?(\d+))?\*\*')
+    markers=list(marker.finditer(body));raw_verses=[]
+    for index,match in enumerate(markers):
+        chapter=int(match.group(1)) if match.group(1) else None
+        first=int(match.group(2));last=int(match.group(4)) if match.group(4) else first
+        end_chapter=int(match.group(3)) if match.group(3) else chapter
+        stop=markers[index+1].start() if index+1<len(markers) else len(body)
+        raw_verses.append(((chapter,first),(end_chapter or chapter,last),body[match.end():stop]))
+    if not raw_verses:return spans
+    split=[]
+    for span_start,span_end,span_text in spans:
+        start_ref,end_ref=verse(span_start),verse(span_end)
+        candidates=[]
+        for raw_start,raw_end,text in raw_verses:
+            first=(raw_start[0] or start_ref[0],raw_start[1])
+            last=(raw_end[0] or first[0],raw_end[1])
+            if start_ref<=first<=last<=end_ref:candidates.append((first,last,text))
+        if len(candidates)<2:
+            split.append((span_start,span_end,span_text));continue
+        visible,offsets=emphasis_text_map(span_text)
+        chunks=[];cursor=0;matched=[]
+        for first,last,text in candidates:
+            needle,_=emphasis_text_map(text)
+            if not needle:matched=[];break
+            position=visible.find(needle,cursor)
+            if position<0:matched=[];break
+            matched.append((first,last,position,position+len(needle)))
+            cursor=position+len(needle)
+        if (not matched or matched[0][2]!=0 or matched[-1][3]!=len(visible)
+                or any(matched[i][3]>matched[i+1][2] for i in range(len(matched)-1))):
+            split.append((span_start,span_end,span_text));continue
+        for index,(first,last,plain_start,plain_end) in enumerate(matched):
+            char_start=offsets[plain_start]
+            char_end=offsets[plain_end] if plain_end<len(offsets) else len(span_text)
+            if index and char_start>chunks[-1][3]:
+                previous=chunks[-1];chunks[-1]=(previous[0],previous[1],previous[2]+span_text[previous[3]:char_start],char_start)
+            chunks.append((first,last,span_text[char_start:char_end],char_end))
+        split.extend((f'{first[0]}:{first[1]}',f'{last[0]}:{last[1]}',text.strip())
+                     for first,last,text,_ in chunks)
+    return split
 
 def coalesce_display_spans(spans):
     """Render adjacent chronologically ordered spans with shared verses as one."""
@@ -403,6 +624,32 @@ def selected_units(db,book,ref):
     if not selected or verse(selected[0][1])>lo or verse(selected[-1][2])<hi:
         raise ValueError('Passage is outside the available source text.')
     return selected
+
+def resolve_translation_range(book,chapter,start_verse,end,chapter_verses):
+    """Resolve a requested translation range and clamp only its end to the book."""
+    if not chapter_verses:raise ValueError(f'No source verses found for {book}.')
+    last_chapter=max(chapter_verses)
+    book_end=(last_chapter,max(chapter_verses[last_chapter]))
+    if start_verse is None:
+        if chapter not in chapter_verses:raise ValueError(f'{book} has no chapter {chapter}.')
+        start=(chapter,min(chapter_verses[chapter]))
+        if end is None:end=(chapter,max(chapter_verses[chapter]))
+    else:
+        start=(chapter,start_verse)
+        if end is None:end=start
+    if start[0] not in chapter_verses or start[1] not in chapter_verses[start[0]]:
+        raise ValueError(f'{book} has no verse {start[0]}:{start[1]}.')
+    end_chapter,end_verse=end
+    if end_chapter>last_chapter:
+        end=book_end
+    elif end_chapter not in chapter_verses:
+        raise ValueError(f'{book} has no chapter {end_chapter}.')
+    elif end_verse is None or end_verse>max(chapter_verses[end_chapter]):
+        end=(end_chapter,max(chapter_verses[end_chapter]))
+    if end[1] not in chapter_verses[end[0]]:
+        raise ValueError(f'{book} has no verse {end[0]}:{end[1]}.')
+    if end<start:raise ValueError('The passage end must not come before its start.')
+    return start,end
 
 def next_unfinished_unit(db,book):
     return db.execute('''SELECT u.unit,u.start,u.end,u.verses,u.words,u.boundary_type,
@@ -433,6 +680,14 @@ def requery_form(book,start,end,display_ref):
 <input type="hidden" name="display_ref" value="{html.escape(display_ref,quote=True)}">
 <button type="submit">Invalidate and re-query this chunk</button></form>'''
 
+def translation_chunk_heading(book,start,end,boundary_type):
+    a,b=verse(start),verse(end)
+    if book=='Ps' and (a[1]>1 or boundary_type=='alphabetic_stanza_boundary'
+                       or boundary_type in ('linguistic_cue','size_constrained_low_confidence')):
+        first=f'{a[0]}:{a[1]}';last=str(b[1]) if a[0]==b[0] else f'{b[0]}:{b[1]}'
+        return f'{book} {first}–{last}'
+    return f'{book} {a[0]}'
+
 def raw_text_markup(translation_id,raw,visible=False):
     if not raw:return '',''
     panel_id=f'raw-text-{translation_id}'
@@ -454,7 +709,7 @@ body{{font:17px/1.55 system-ui,sans-serif;max-width:850px;margin:36px auto;paddi
 h1{{color:#294737}}form,.card{{background:white;border:1px solid #dddccf;border-radius:14px;padding:18px;margin:16px 0}}.chunk-header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.chunk-header h2{{margin:0}}.chunk-actions{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}.chunk-action{{padding:0;margin:0;border:0;background:transparent;flex:0 0 auto}}.chunk-action button,.raw-toggle{{font-size:.8em;padding:6px 10px}}.raw-panel h3{{font-size:1em;margin:.8em 0 .35em}}.raw-panel[hidden]{{display:none}}
 label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}
 button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
-.raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}
+.raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}.unit-heading{{margin:0 0 .55em;padding:0 0 .35em;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 .35em}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400}}
 </style><h1>Scripture Translation</h1><p class="muted">Sign in with ChatGPT to use your plan. Complete original-language translation units are kept intact.</p>
 <p><a href="/">Reader</a></p>
 <form id="translation-form" method="post" action="/translation">{auth}
@@ -503,45 +758,34 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None):
     for tid,start,end in latest:
         if verse(start)>hi or verse(end)<lo:continue
         spans=coalesce_display_spans(db.execute('SELECT start_verse,end_verse,translated_text FROM spans WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall())
+        raw=db.execute('SELECT raw_translation FROM translations WHERE id=?',(tid,)).fetchone()[0]
+        preamble=extract_preverse_text(raw,start,spans)
+        spans=split_spans_by_raw_verses(raw,spans)
+        spans=restore_emphasis(raw,spans)
         unit_notes=db.execute('SELECT ordinal,start_verse,end_verse,term,note FROM notes WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall()
         selected_rows=[n for n in unit_notes if verse(n[1])<=hi and verse(n[2])>=lo]
         selected_notes=group_anchored_notes(selected_rows)
-        chapter_units.append((tid,spans,selected_notes))
+        restore_note_emphasis(raw,selected_notes)
+        chapter_units.append((tid,spans,selected_notes,preamble,start))
     # Find each note's first marker in the text before assigning chapter-wide
     # display numbers. Database ordinals are local to a unit and may not follow
     # the order in which the terms appear in the translation.
     chapter_note_records=[(min(verse(start) for start,_ in n['anchors']),unit_index,tid,n)
-                          for unit_index,(tid,_,selected) in enumerate(chapter_units)
+                          for unit_index,(tid,_,selected,_,_) in enumerate(chapter_units)
                           for n in selected]
     prepared_units=[];marker_positions={}
-    marker_pattern=re.compile(r'\ue000(\d+)\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[([A-Za-z])\]')
-    digit_map=str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')
-    for unit_index,(tid,spans,selected_notes) in enumerate(chapter_units):
-        ordinal_groups={ordinal:n['ordinal'] for n in selected_notes for ordinal in n['ordinals']}
-        letter_ordinals={letter:n['ordinal'] for n in selected_notes if (letter:=note_letter(n['term']))}
-        explicit=set()
-        for s in spans:
-            explicit.update(ordinal_groups.get(number,number) for m in marker_pattern.finditer(s[2])
-                            if (number:=marker_ordinal(m,letter_ordinals,digit_map)) is not None)
-        display_spans=[list(s) for s in spans]
+    for unit_index,(tid,spans,selected_notes,preamble,unit_start) in enumerate(chapter_units):
+        display_spans,positions,display_preamble=prepare_note_markers(spans,selected_notes,preamble,unit_start)
         for n in selected_notes:
-            if n['ordinal'] in explicit:continue
-            for start,end in n['anchors']:
-                place_note_marker(display_spans,start,end,n['term'],n['ordinal'])
-        for n in selected_notes:
-            for span_index,s in enumerate(display_spans):
-                marker=next((m for m in marker_pattern.finditer(s[2])
-                             if ordinal_groups.get(marker_ordinal(m,letter_ordinals,digit_map),marker_ordinal(m,letter_ordinals,digit_map))==n['ordinal']),None)
-                if marker:
-                    marker_positions[(tid,n['ordinal'])]=(verse(s[0]),unit_index,span_index,marker.start())
-                    break
-        prepared_units.append((tid,spans,selected_notes,display_spans))
+            position=positions[n['ordinal']]
+            marker_positions[(tid,n['ordinal'])]=(position[0],unit_index,position[1],position[2])
+        prepared_units.append((tid,spans,selected_notes,display_spans,display_preamble,unit_start))
     chapter_notes=sorted(chapter_note_records,key=lambda item:marker_positions.get(
         (item[2],item[3]['ordinal']),(item[0],item[1],10**9,item[3]['ordinal'])))
     display_numbers={}
     for i,(_,_,tid,n) in enumerate(chapter_notes,1):
         for ordinal in n['ordinals']:display_numbers[(tid,ordinal)]=i
-    for tid,spans,selected_notes,display_spans in prepared_units:
+    for tid,spans,selected_notes,display_spans,display_preamble,unit_start in prepared_units:
         footnote_map={}
         for n in selected_notes:
             ordinal=n['ordinal']
@@ -549,11 +793,14 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None):
             for source_ordinal in n['ordinals']:footnote_map[source_ordinal]=entry
             if letter:=note_letter(n['term']):footnote_map[f'letter:{letter}']=entry
         counts={}
+        if display_preamble:
+            address=verse(unit_start)
+            segments.append((address,f'<div class="unit-heading" data-verse="{address[0]}:{address[1]}">{markdown_html(display_preamble,footnotes=footnote_map,ref_counts=counts)}</div>'))
         for s in display_spans:
             if verse(s[0])<=hi and verse(s[1])>=lo:
-                address=verse(s[0]);label=str(address[1]) if address[0]==chapter else f'{address[0]}:{address[1]}'
+                address=verse(s[0]);label=display_verse_label(s[0],s[1],chapter)
                 verse_key=f'{address[0]}:{address[1]}'
-                segments.append((address,f'<div class="verse-row" data-verse="{verse_key}" data-end-verse="{s[1]}">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{label}</sup> ",footnotes=footnote_map,ref_counts=counts)}</div>'))
+                segments.append((address,f'<div class="verse-row" data-verse="{verse_key}" data-end-verse="{s[1]}">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{label}</sup> ",footnotes=footnote_map,ref_counts=counts,allow_bold=False)}</div>'))
                 a,b=verse(s[0]),verse(s[1])
                 if a[0]==b[0]==chapter:covered.extend(range(a[1],b[1]+1))
     for (anchor,_,tid,n) in chapter_notes:
@@ -581,8 +828,9 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None):
     prev=f'<a href="/reader?book={urllib.parse.quote(book)}&chapter={chapter-1}">← Previous</a>' if chapter-1 in chapters else '<span class="nav-placeholder" aria-disabled="true">← Previous</span>'
     nxt=f'<a href="/reader?book={urllib.parse.quote(book)}&chapter={chapter+1}">Next →</a>' if chapter+1 in chapters else '<span class="nav-placeholder" aria-disabled="true">Next →</span>'
     reference_value=reference_value or f'{book} {chapter}'
+    book_title=BOOK_FULL_NAMES.get(book,book)
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(book)} {chapter} · Reader</title><style>
+<title>{html.escape(book_title)} {chapter} · Reader</title><style>
 body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 18px;height:calc(100vh - 48px);height:calc(100dvh - 48px);display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
 h1,h2,h3{{color:#294737}}.bar,.nav{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}
 form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}}select,button{{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}}
@@ -592,17 +840,19 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
 .reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
 .reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
-.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em}}
+.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em}}
 .psalm-stanza{{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}}.psalm-stanza span[lang="he"]{{font-size:1.3em;font-weight:700}}
 .reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote p{{margin:.2em 0}}.footnote:target{{background:#f2f5ef}}
 @media (orientation:portrait){{body{{font-size:17px;margin:12px auto;height:calc(100vh - 24px);height:calc(100dvh - 24px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.8fr);gap:10px}}}}
-</style><header class="bar reader-header"><h1>{html.escape(book)} {chapter}</h1><a href="/translation">Translation service</a></header>
+</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><a href="/translation">Translation service</a></header>
 <form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{nxt}</form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text">{''.join(item[1] for item in segments) or '<p>No translation is available yet.</p>'}</section>
 <aside class="panel reader-notes" aria-label="Notes">{''.join(notes) or '<p>No notes for this chapter.</p>'}</aside></main>
 <script>
 (()=>{{
  const reading=document.querySelector('[aria-label="Chapter text"]');
+ const referenceInput=document.querySelector('.reader-reference-entry input');
+ referenceInput.addEventListener('focus',()=>referenceInput.select());
  const notePane=document.querySelector('.reader-notes');
  const verses=[...reading.querySelectorAll('.verse-row[data-verse]')];
  const noteList=[...notePane.querySelectorAll('.footnote[data-verse]')];
@@ -691,21 +941,7 @@ class Handler(BaseHTTPRequestHandler):
                 with tsv.open(encoding='utf-8',newline='') as source:
                     for row in csv.DictReader(source,delimiter='\t'):
                         address=verse(row['ref']);chapter_verses.setdefault(address[0],[]).append(address[1])
-                if start_verse is None:
-                    if chapter not in chapter_verses:raise ValueError(f'{book} has no chapter {chapter}.')
-                    start=(chapter,min(chapter_verses[chapter]))
-                    if end is None:end=(chapter,max(chapter_verses[chapter]))
-                    elif end[1] is None:
-                        if end[0] not in chapter_verses:raise ValueError(f'{book} has no chapter {end[0]}.')
-                        end=(end[0],max(chapter_verses[end[0]]))
-                else:
-                    start=(chapter,start_verse)
-                    if end is None:end=start
-                    elif end[1] is None:
-                        if end[0] not in chapter_verses:raise ValueError(f'{book} has no chapter {end[0]}.')
-                        end=(end[0],max(chapter_verses[end[0]]))
-                if end[0] not in chapter_verses or end[1] not in chapter_verses[end[0]]:
-                    raise ValueError(f'{book} has no verse {end[0]}:{end[1]}.')
+                start,end=resolve_translation_range(book,chapter,start_verse,end,chapter_verses)
                 selected_ref=f'{start[0]}:{start[1]}-{end[0]}:{end[1]}'
                 db=db_open();rows=selected_units(db,book,selected_ref)
                 run_units(book,rows,tsv,lang)
@@ -715,45 +951,38 @@ class Handler(BaseHTTPRequestHandler):
                 if not rec:
                     problem=db.execute('SELECT id,status,error,raw_translation FROM translations WHERE book=? AND start_verse=? AND end_verse=? ORDER BY id DESC LIMIT 1',(book,r[1],r[2])).fetchone()
                     detail=(problem[2] if problem and problem[2] else (problem[1] if problem else 'not translated'))
-                    chapter=verse(r[1])[0]
+                    heading=translation_chunk_heading(book,r[1],r[2],r[5])
                     action=requery_form(book,r[1],r[2],ref)
                     raw_button,raw_panel=raw_text_markup(problem[0],problem[3],visible=True) if problem and problem[3] else ('','')
-                    cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(book)} {chapter}</h2><div class="chunk-actions">{raw_button}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}</article>')
+                    cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}</article>')
                     continue
                 tid,raw,status=rec
                 spans=coalesce_display_spans(db.execute('SELECT start_verse,end_verse,translated_text FROM spans WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall())
                 note_rows=db.execute('SELECT start_verse,end_verse,term,note FROM notes WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall()
                 notes=group_anchored_notes((i,*n) for i,n in enumerate(note_rows,1))
-                digit_map=str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')
-                ordinal_groups={ordinal:n['ordinal'] for n in notes for ordinal in n['ordinals']}
-                letter_ordinals={letter:n['ordinal'] for n in notes if (letter:=note_letter(n['term']))}
+                preamble=extract_preverse_text(raw,r[1],spans)
+                spans=split_spans_by_raw_verses(raw,spans)
+                spans=restore_emphasis(raw,spans)
+                restore_note_emphasis(raw,notes)
+                display_spans,positions,display_preamble=prepare_note_markers(spans,notes,preamble,r[1])
+                notes.sort(key=lambda n:positions[n['ordinal']])
                 footnotes={}
                 for display,n in enumerate(notes,1):
                     ordinal=n['ordinal']
                     entry=(f'footnote-{tid}-{ordinal}',f'footnote-ref-{tid}-{ordinal}',display,ordinal)
                     for source_ordinal in n['ordinals']:footnotes[source_ordinal]=entry
                     if letter:=note_letter(n['term']):footnotes[f'letter:{letter}']=entry
-                explicit=set()
-                for s in spans:
-                    explicit.update(ordinal_groups.get(int(m.group(0).translate(digit_map)),int(m.group(0).translate(digit_map)))
-                                    for m in re.finditer(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+',s[2]))
-                    explicit.update(letter_ordinals[m.group(1).lower()] for m in re.finditer(r'\[([A-Za-z])\]',s[2])
-                                    if m.group(1).lower() in letter_ordinals)
-                display_spans=[list(s) for s in spans]
-                for n in notes:
-                    if n['ordinal'] in explicit:continue
-                    for start,end in n['anchors']:
-                        place_note_marker(display_spans,start,end,n['term'],n['ordinal'])
                 ref_counts={}
+                preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=ref_counts) if display_preamble else ''
                 verse_parts=[]
                 for i,s in enumerate(display_spans):
-                    label=s[0].split(':',1)[1] if verse(s[0])[0]==verse(r[1])[0] else s[0]
-                    verse_parts.append(f'<div class="verse-row">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=ref_counts)}</div>')
+                    label=display_verse_label(s[0],s[1],verse(r[1])[0])
+                    verse_parts.append(f'<div class="verse-row">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=ref_counts,allow_bold=False)}</div>')
                 note_items=''.join(render_note(i+1,n['term'],n['note'],f'footnote-{tid}-{n["ordinal"]}',f'footnote-ref-{tid}-{n["ordinal"]}') for i,n in enumerate(notes))
-                chapter=verse(r[1])[0]
+                heading=translation_chunk_heading(book,r[1],r[2],r[5])
                 action=requery_form(book,r[1],r[2],ref)
                 raw_button,raw_panel=raw_text_markup(tid,raw)
-                cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(book)} {chapter}</h2><div class="chunk-actions">{raw_button}{action}</div></header>{raw_panel}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
+                cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{action}</div></header>{raw_panel}{("<div class=\"unit-heading\">"+preamble_html+"</div>") if preamble_html else ""}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
             msg=''.join(cards)
         except Exception as e:
             msg=f'<p class="card">{html.escape(str(e))}</p>'
