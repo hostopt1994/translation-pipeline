@@ -455,7 +455,7 @@ ORIGINAL RESPONSE:
 {raw}'''
 
 
-def verse_range(start,end):
+def verse_range(start,end,source_verses=None):
     """Enumerate verses only inside a chapter; across chapters cannot infer verse counts.
 
     Cross-chapter spans indexed at endpoints and retained at span level; the application
@@ -463,15 +463,24 @@ def verse_range(start,end):
     """
     a,b=parse_verse(start),parse_verse(end)
     if a>b:raise ValueError(f'Backward span {start}–{end}')
+    if source_verses is not None:
+        return sorted(ref for ref in source_verses if a<=ref<=b)
     if a[0]==b[0]: return [(a[0],v) for v in range(a[1],b[1]+1)]
     return [(a[0],a[1]),(b[0],b[1])]
 
 
-def validate_structure(data,row):
+def validate_structure(data,row,source_verses=None):
     coalesce_overlapping_segments(data)
     if not isinstance(data,dict) or not isinstance(data.get('segments'),list) or not isinstance(data.get('notes'),list):
         raise ValueError('Invalid structured response')
     minref,maxref=parse_verse(row['start']),parse_verse(row['end'])
+    available=sorted(source_verses) if source_verses is not None else None
+    if available is not None:
+        expected=[ref for ref in available if minref<=ref<=maxref]
+        if not expected or expected[0]!=minref or expected[-1]!=maxref:
+            raise ValueError('Translation unit endpoints do not match source verses')
+    else:
+        expected=None
     segments=data['segments']
     if not segments:raise ValueError('No translated segments')
     prev=None
@@ -481,11 +490,19 @@ def validate_structure(data,row):
         if prev is not None and start<=prev:raise ValueError('Overlapping or unordered segments')
         if not isinstance(seg['text'],str) or not seg['text'].strip():raise ValueError('Empty translated segment')
         prev=end
-    if parse_verse(segments[0]['start_verse'])!=minref or prev!=maxref:
+    if available is None and (parse_verse(segments[0]['start_verse'])!=minref or prev!=maxref):
         raise ValueError('Segments do not cover first and last verse')
     # Same-chapter passages can be checked exhaustively. Cross-chapter passages
     # remain provisional without canonical book chapter lengths.
-    if minref[0]==maxref[0]:
+    if available is not None:
+        covered=[]
+        for s in segments:
+            a,b=parse_verse(s['start_verse']),parse_verse(s['end_verse'])
+            segment_verses=[ref for ref in available if a<=ref<=b]
+            if not segment_verses:raise ValueError('Segment does not cover a source verse')
+            covered.extend(segment_verses)
+        if covered!=expected:raise ValueError('Verse indexing contains a gap or overlap')
+    elif minref[0]==maxref[0]:
         expect=list(range(minref[1],maxref[1]+1))
         covered=[]
         for s in segments:
@@ -524,20 +541,20 @@ def coalesce_overlapping_segments(data):
     data['segments']=merged
 
 
-def store_structure(db, tid, row, data, response_id):
-    validate_structure(data,row)
+def store_structure(db, tid, row, data, response_id,source_verses=None):
+    validate_structure(data,row,source_verses)
     with db:
         db.execute('DELETE FROM spans WHERE translation_id=?',(tid,))
         db.execute('DELETE FROM notes WHERE translation_id=?',(tid,))
         for i,seg in enumerate(data['segments'],1):
             cur=db.execute('INSERT INTO spans(translation_id,ordinal,start_verse,end_verse,translated_text) VALUES (?,?,?,?,?)',
                            (tid,i,seg['start_verse'],seg['end_verse'],seg['text']))
-            for chapter,verse in verse_range(seg['start_verse'],seg['end_verse']):
+            for chapter,verse in verse_range(seg['start_verse'],seg['end_verse'],source_verses):
                 db.execute('INSERT INTO span_verses VALUES (?,?,?,?)',(cur.lastrowid,row['book'],chapter,verse))
         for i,note in enumerate(data['notes'],1):
             cur=db.execute('INSERT INTO notes(translation_id,ordinal,start_verse,end_verse,term,note) VALUES (?,?,?,?,?,?)',
                            (tid,i,note['start_verse'],note['end_verse'],note['term'],note['note']))
-            for chapter,verse in verse_range(note['start_verse'],note['end_verse']):
+            for chapter,verse in verse_range(note['start_verse'],note['end_verse'],source_verses):
                 db.execute('INSERT INTO note_verses VALUES (?,?,?,?)',(cur.lastrowid,row['book'],chapter,verse))
         db.execute('UPDATE translations SET status=?,structure_response_id=?,error=NULL,updated_at=? WHERE id=?',
                    ('complete',response_id,utc(),tid))
@@ -586,6 +603,8 @@ def run(args):
         available=plan_client.models()
         if not available:raise RuntimeError('No ChatGPT model is available for this account.')
         plan_model=available[0]
+        if args.index_model and args.index_model not in available:
+            raise RuntimeError(f'Indexing model {args.index_model!r} is not available for this ChatGPT account.')
     db=db_open(args.db)
     stored_model=(f'codex/{args.codex_model or "default"}' if args.backend=='codex' else
                   f'chatgpt-plan/{plan_model}' if args.backend=='chatgpt-plan' else args.model)
@@ -634,24 +653,26 @@ def run(args):
             if args.backend=='codex':
                 if structure is None:
                     structure=parse_codex_json(codex_exec(
-                        index_prompt(row,raw),schema(),model=args.codex_model,
-                        reasoning_effort=args.reasoning_effort))
+                        index_prompt(row,raw),schema(),model=args.index_model or args.codex_model,
+                        reasoning_effort=args.index_reasoning_effort or args.reasoning_effort))
                 data=structure
-                validate_structure(data,row)
+                validate_structure(data,row,corpora[row['book']][0])
                 if compact(' '.join(s.get('text','') for s in data['segments']))!=compact(raw):
                     raise ValueError('Codex segments do not reproduce the complete translation text')
                 response_id=None
             elif args.backend=='chatgpt-plan':
-                payload={'model':plan_model,'reasoning':{'effort':args.reasoning_effort},
+                payload={'model':args.index_model or plan_model,
+                         'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},
                          'input':[{'role':'user','content':index_prompt(row,raw)}],
                          'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}}
                 data=json.loads(plan_client.response(payload));response_id=None
             else:
-                resp=call_api(key,{'model':args.index_model or args.model,'reasoning':{'effort':args.reasoning_effort},'input':index_prompt(row,raw),
+                resp=call_api(key,{'model':args.index_model or args.model,
+                                   'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},'input':index_prompt(row,raw),
                                    'store':False,'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}})
                 data=json.loads(output_text(resp))
                 response_id=resp.get('id')
-            store_structure(db,tid,row,data,response_id)
+            store_structure(db,tid,row,data,response_id,corpora[row['book']][0])
             print(f'  Indexed {len(data["segments"])} passage spans and {len(data["notes"])} notes')
         except ApiQuotaError as e:
             # Preserve any already-translated text and all queued units for resumption.
@@ -715,9 +736,11 @@ def main(argv=None,raise_errors=False):
     p.add_argument('--chatgpt-profile',type=Path,help='Profile file for sign-in with ChatGPT plan')
     p.add_argument('--codex-model',help='Optional model override for the Codex CLI backend (uses your CLI default if omitted)')
     p.add_argument('--model',default=DEFAULT_MODEL,help=f'OpenAI API model when --backend api (default: {DEFAULT_MODEL})')
-    p.add_argument('--index-model',help='Optional different model for API structure/indexing pass')
+    p.add_argument('--index-model',help='Optional different model for the verse/note indexing pass')
     p.add_argument('--reasoning-effort', choices=('minimal','low','medium','high'), default=DEFAULT_REASONING_EFFORT,
                    help=f'Reasoning effort (default: {DEFAULT_REASONING_EFFORT})')
+    p.add_argument('--index-reasoning-effort',choices=('minimal','low','medium','high'),
+                   help='Reasoning effort for indexing (defaults to --reasoning-effort)')
     p.add_argument('--rp-file',type=Path,help='Local Robinson-Pierpont CSV file instead of downloading')
     p.add_argument('--primary-tsv',type=Path,help='Local original-language text in a TSV with ref and text columns')
     p.add_argument('--sources',help='Explicit original-language editions for a noncanonical work')

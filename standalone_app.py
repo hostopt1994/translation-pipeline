@@ -41,8 +41,23 @@ EXTRA_BOOK_NAMES=('Tobit','Judith','Greek Esther','Wisdom of Solomon','Sirach','
                   '1 Maccabees','2 Maccabees','1 Esdras','Prayer of Manasseh','Psalm 151',
                   '3 Maccabees','2 Esdras','4 Maccabees','Additions to Daniel')
 
+# Render-only notices for verses absent from the original-language source
+# editions used by this app. These are never written to the translation DB.
+SOURCE_OMITTED_VERSES={
+    'Matt':{17:(21,),18:(11,),23:(14,)},
+    'Mark':{7:(16,),9:(44,46),11:(26,),15:(28,)},
+    'Luke':{17:(36,),23:(17,)},
+    'John':{5:(4,)},
+    'Acts':{8:(37,),15:(34,),24:(7,),28:(29,)},
+    'Rom':{16:(24,)},
+}
+
 def normalize_book_name(value):
     return re.sub(r'[^a-z0-9]','',value.casefold())
+
+def is_configured_omission(book,address):
+    chapter,number=address
+    return number in SOURCE_OMITTED_VERSES.get(book,{}).get(chapter,())
 
 def parse_passage_reference(value):
     """Parse a flexible Bible reference; return book, chapter, verse, and end."""
@@ -151,32 +166,6 @@ def emphasis_text_map(value):
     if normalized and normalized[-1]==' ':normalized.pop();mapping.pop()
     return ''.join(normalized),mapping
 
-def restore_emphasis(raw,spans):
-    """Restore raw italics on indexed spans when the index pass dropped them."""
-    if not raw or not spans:return spans
-    cleaned=strip_unpaired_asterisks(raw)
-    emphasis=re.compile(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)',re.S)
-    restored=[list(span) for span in spans]
-    cursors=[0]*len(restored)
-    for match in emphasis.finditer(cleaned):
-        content=match.group(1)
-        target_mark='*'
-        needle,_=emphasis_text_map(content)
-        if not needle:continue
-        for index,span in enumerate(restored):
-            visible,mapping=emphasis_text_map(span[2])
-            start=visible.find(needle,cursors[index])
-            if start<0:continue
-            end=start+len(needle)
-            if end>len(mapping):continue
-            first,last=mapping[start],mapping[end-1]+1
-            if '*' in span[2][first:last]:
-                cursors[index]=end;break
-            span[2]=span[2][:first]+target_mark+span[2][first:last]+target_mark+span[2][last:]
-            cursors[index]=end
-            break
-    return [tuple(span) for span in restored]
-
 def restore_note_emphasis(raw,notes):
     """Restore italics from the raw notes section into indexed note fields."""
     heading=re.search(r'(?im)^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?Notes(?:\*\*|__)?[ \t]*$',raw or '')
@@ -185,16 +174,40 @@ def restore_note_emphasis(raw,notes):
     for note in notes:
         fields.append((str(note['ordinal']),str(note['ordinal']),note['term']))
         fields.append((str(note['ordinal']),str(note['ordinal']),note['note']))
-    restored=restore_emphasis(raw[heading.end():],fields)
+    source=strip_unpaired_asterisks(raw[heading.end():])
+    emphasis=re.compile(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)',re.S)
+    restored=[list(field) for field in fields]
+    cursors=[0]*len(restored)
+    for match in emphasis.finditer(source):
+        needle,_=emphasis_text_map(match.group(1))
+        if not needle:continue
+        for index,field in enumerate(restored):
+            visible,mapping=emphasis_text_map(field[2])
+            start=visible.find(needle,cursors[index])
+            if start<0:continue
+            end=start+len(needle)
+            if end>len(mapping):continue
+            first,last=mapping[start],mapping[end-1]+1
+            if '*' in field[2][first:last]:
+                cursors[index]=end;break
+            field[2]=field[2][:first]+'*'+field[2][first:last]+'*'+field[2][last:]
+            cursors[index]=end
+            break
+    restored=[tuple(field) for field in restored]
     for index,note in enumerate(notes):
         note['term']=restored[index*2][2]
         note['note']=restored[index*2+1][2]
 
-def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
+def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True,allow_italic=True):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
     text=strip_unpaired_asterisks(text)
     def escaped_text(value):
         return html.escape(value).replace('\r\n','\n').replace('\r','\n').replace('\n','<br>')
+    def escaped_gap(value,attach_marker=False):
+        if attach_marker:
+            match=re.search(r'[ \t]+$',value)
+            if match:return escaped_text(value[:match.start()])+'&nbsp;'
+        return escaped_text(value)
     digit_map=str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')
     superscript_numbers=set()
     for marker in INLINE.finditer(text):
@@ -211,16 +224,24 @@ def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
     for m in INLINE.finditer(text):
         skip_duplicate_punctuation=False
         gap=text[pos:m.start()]
-        out.append(escaped_text(gap))
+        if m.group(8) is not None:attach_marker=int(m.group(8).translate(digit_map)) in footnotes
+        elif m.group(9) is not None:attach_marker=int(m.group(9)) in footnotes
+        elif m.group(10) is not None:attach_marker=int(m.group(10)) in footnotes
+        elif m.group(11) is not None:attach_marker='letter:'+m.group(11).lower() in footnotes
+        else:attach_marker=False
+        out.append(escaped_gap(gap,attach_marker))
         if gap:previous_footnote=False;previous_footnote_number=None
         if m.group(1) is not None:
             previous_footnote=False;previous_footnote_number=None
             out.append(f'<a href="{html.escape(m.group(2),quote=True)}" rel="noreferrer">{html.escape(m.group(1))}</a>')
         elif m.group(3) is not None or m.group(4) is not None:
             previous_footnote=False;previous_footnote_number=None
-            content=inline_markup(m.group(3) or m.group(4),footnotes,ref_counts,allow_bold)
+            content=inline_markup(m.group(3) or m.group(4),footnotes,ref_counts,allow_bold,allow_italic)
             out.append('<strong>'+content+'</strong>' if allow_bold else content)
-        elif m.group(5) is not None or m.group(6) is not None: previous_footnote=False;previous_footnote_number=None;out.append('<em>'+inline_markup(m.group(5) or m.group(6),footnotes,ref_counts,allow_bold)+'</em>')
+        elif m.group(5) is not None or m.group(6) is not None:
+            previous_footnote=False;previous_footnote_number=None
+            content=inline_markup(m.group(5) or m.group(6),footnotes,ref_counts,allow_bold,allow_italic)
+            out.append('<em>'+content+'</em>' if allow_italic else content)
         elif m.group(7) is not None: previous_footnote=False;previous_footnote_number=None;out.append('<code>'+html.escape(m.group(7))+'</code>')
         elif m.group(8) is not None:
             number=int(m.group(8).translate(digit_map))
@@ -229,7 +250,7 @@ def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
                 entry=footnotes[number];target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
                 ref_key=entry[3] if len(entry)>3 else number
                 ref_counts[ref_key]=ref_counts.get(ref_key,0)+1
-                out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
+                out.append(f'&#8288;<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
                 previous_footnote=True;previous_footnote_number=number
             else: out.append(html.escape(m.group(8)));previous_footnote=False;previous_footnote_number=None
         if m.group(9) is not None:
@@ -239,7 +260,7 @@ def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
                 entry=footnotes[number];target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
                 ref_key=entry[3] if len(entry)>3 else number
                 ref_counts[ref_key]=ref_counts.get(ref_key,0)+1
-                out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
+                out.append(f'&#8288;<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
                 previous_footnote=True;previous_footnote_number=number
             else: out.append(str(number));previous_footnote=False;previous_footnote_number=None
         if m.group(10) is not None:
@@ -254,7 +275,7 @@ def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
                     entry=footnotes[number];target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
                     ref_key=entry[3] if len(entry)>3 else number
                     ref_counts[ref_key]=ref_counts.get(ref_key,0)+1
-                    out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
+                    out.append(f'&#8288;<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[ref_key]}">{display}</a></sup>')
                     previous_footnote=True;previous_footnote_number=number
             else:
                 out.append(html.escape(m.group(0)));previous_footnote=False;previous_footnote_number=None
@@ -265,32 +286,32 @@ def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True):
                 if previous_footnote and not gap:out.append('&nbsp;')
                 ref_counts[number]=ref_counts.get(number,0)+1
                 target,ref_id=entry[:2];display=entry[2] if len(entry)>2 else number
-                out.append(f'<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[number]}">{display}</a></sup>')
+                out.append(f'&#8288;<sup class="footnote-ref"><a href="#{target}" id="{ref_id}-{ref_counts[number]}">{display}</a></sup>')
                 previous_footnote=True;previous_footnote_number=number
             else:
                 out.append(html.escape(m.group(0)));previous_footnote=False;previous_footnote_number=None
         pos=m.end()+(1 if skip_duplicate_punctuation else 0)
     out.append(escaped_text(text[pos:]));return ''.join(out)
 
-def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None,allow_bold=True):
+def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None,allow_bold=True,allow_italic=True):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
     rendered=[];paragraph=[]
     def flush():
         if paragraph:
-            rendered.append('<p>'+inline_markup('\n'.join(x.strip() for x in paragraph),footnotes,ref_counts,allow_bold)+'</p>')
+            rendered.append('<p>'+inline_markup('\n'.join(x.strip() for x in paragraph),footnotes,ref_counts,allow_bold,allow_italic)+'</p>')
             paragraph.clear()
     for raw in markdown.strip().splitlines():
         line=raw.rstrip()
         if not line.strip(): flush();continue
         m=re.match(r'^\s{0,3}(#{1,6})\s+(.+)$',line)
         if m:
-            flush();n=len(m.group(1));rendered.append(f'<h{n}>{inline_markup(m.group(2),footnotes,ref_counts,allow_bold)}</h{n}>');continue
+            flush();n=len(m.group(1));rendered.append(f'<h{n}>{inline_markup(m.group(2),footnotes,ref_counts,allow_bold,allow_italic)}</h{n}>');continue
         m=re.match(r'^\s*[-*+]\s+(.+)$',line)
-        if m: flush();rendered.append('<p class="bullet">•  '+inline_markup(m.group(1),footnotes,ref_counts,allow_bold)+'</p>');continue
+        if m: flush();rendered.append('<p class="bullet">•  '+inline_markup(m.group(1),footnotes,ref_counts,allow_bold,allow_italic)+'</p>');continue
         m=re.match(r'^\s*(\d+[.)])\s+(.+)$',line)
-        if m: flush();rendered.append('<p>'+html.escape(m.group(1))+'  '+inline_markup(m.group(2),footnotes,ref_counts,allow_bold)+'</p>');continue
+        if m: flush();rendered.append('<p>'+html.escape(m.group(1))+'  '+inline_markup(m.group(2),footnotes,ref_counts,allow_bold,allow_italic)+'</p>');continue
         m=re.match(r'^\s*>\s?(.*)$',line)
-        if m: flush();rendered.append('<blockquote>'+inline_markup(m.group(1),footnotes,ref_counts,allow_bold)+'</blockquote>');continue
+        if m: flush();rendered.append('<blockquote>'+inline_markup(m.group(1),footnotes,ref_counts,allow_bold,allow_italic)+'</blockquote>');continue
         if re.fullmatch(r'\s*(---+|___+|\*\*\*+)\s*',line): flush();rendered.append('<hr>');continue
         paragraph.append(line)
     flush()
@@ -423,6 +444,8 @@ def add_note_marker(text,term,ordinal,fallback=True):
     match=min(matches,key=lambda item:item.start()) if matches else None
     if not match and not fallback:return None
     pos=match.end() if match else len(text)
+    while pos<len(text) and re.match(r'\w',text[pos:],re.UNICODE):pos+=1
+    if re.match(r"[’']s\b",text[pos:],re.IGNORECASE):pos+=2
     while pos<len(text) and text[pos] in '.,;:!?…”’\"\')]}':pos+=1
     return text[:pos]+'\ue000'+str(ordinal)+'\ue001'+text[pos:]
 
@@ -443,6 +466,23 @@ def group_anchored_notes(notes):
         anchor=(start,end)
         if anchor not in group['anchors']:group['anchors'].append(anchor)
     return groups
+
+def omitted_verse_note_rows(book,start,end,available_refs,existing_rows):
+    """Build temporary footnotes for configured source omissions in a unit."""
+    first,last=verse(start),verse(end)
+    used={n[0] for n in existing_rows}
+    next_ordinal=max(used,default=0)+1
+    rows=[]
+    for chapter,omitted_numbers in SOURCE_OMITTED_VERSES.get(book,{}).items():
+        for number in omitted_numbers:
+            omitted=(chapter,number);previous=(chapter,number-1)
+            if omitted in available_refs or previous not in available_refs or not first<=previous<=last:
+                continue
+            rows.append((next_ordinal,f'{chapter}:{number-1}',f'{chapter}:{number-1}',
+                         f'Omitted verse {number}',
+                         f'Verse {number}, although present in some later manuscripts, is absent from the most reliable early witnesses. It is not included in this reading.'))
+            next_ordinal+=1
+    return rows
 
 def marker_ordinal(match,letter_ordinals,digit_map):
     if match.group(1) is not None:return int(match.group(1))
@@ -556,18 +596,54 @@ def split_spans_by_raw_verses(raw,spans):
     lines=raw.splitlines(keepends=True);body_end=len(lines)
     for index,line in enumerate(lines):
         if (re.match(r'^\s*\*\*Notes\*\*\s*$',line,re.I)
-                or re.match(r'^\s*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])\s+\*\*[^*]+:\*\*',line)):
+                or re.match(r'^\s*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])\s+',line)):
             body_end=index;break
     body=''.join(lines[:body_end])
     marker=re.compile(r'\*\*(?:(\d+):)?(\d+)(?:\s*[–—-]\s*(?:(\d+):)?(\d+))?\*\*')
-    markers=list(marker.finditer(body));raw_verses=[]
-    for index,match in enumerate(markers):
+    markers=[]
+    for match in marker.finditer(body):
         chapter=int(match.group(1)) if match.group(1) else None
         first=int(match.group(2));last=int(match.group(4)) if match.group(4) else first
         end_chapter=int(match.group(3)) if match.group(3) else chapter
-        stop=markers[index+1].start() if index+1<len(markers) else len(body)
-        raw_verses.append(((chapter,first),(end_chapter or chapter,last),body[match.end():stop]))
+        markers.append((match.start(),match.end(),chapter,first,end_chapter or chapter,last))
+    bold_ranges=[(m.start(),m.end()) for m in re.finditer(r'\*\*[^*]*\*\*',body)]
+    plain_marker=re.compile(r'(?<![\w:])(\d+)(?=\s+[A-Z“‘\"])')
+    for match in plain_marker.finditer(body):
+        if any(start<=match.start()<end for start,end in bold_ranges):continue
+        prefix=body[:match.start()]
+        line_prefix=prefix.rsplit('\n',1)[-1].strip()
+        before=prefix.rstrip()[-1:] if prefix.rstrip() else ''
+        if line_prefix and before not in '.!?;:,':continue
+        number=int(match.group(1))
+        markers.append((match.start(),match.end(),None,number,None,number))
+    markers.sort(key=lambda item:item[0])
+    raw_verses=[]
+    for index,(_,marker_end,chapter,first,end_chapter,last) in enumerate(markers):
+        stop=markers[index+1][0] if index+1<len(markers) else len(body)
+        raw_verses.append(((chapter,first),(end_chapter or chapter,last),body[marker_end:stop]))
     if not raw_verses:return spans
+    # A single raw marker such as 2–4 is one displayed verse range even when
+    # sentence-level indexing divided its prose into separate spans.
+    merged_spans=list(spans)
+    for raw_start,raw_end,raw_text in raw_verses:
+        if raw_start[1]>=raw_end[1] and raw_start[0]==raw_end[0]:continue
+        matching=[i for i,(start,end,_) in enumerate(merged_spans)
+                  if (verse(start)[0]==(raw_start[0] or verse(start)[0])
+                      and (raw_start[0] or verse(start)[0],raw_start[1])<=verse(start)
+                      and verse(end)<=(raw_end[0] or verse(end)[0],raw_end[1]))]
+        if len(matching)<2 or matching!=list(range(matching[0],matching[-1]+1)):continue
+        selected=[merged_spans[i] for i in matching]
+        range_start=(raw_start[0] or verse(selected[0][0])[0],raw_start[1])
+        range_end=(raw_end[0] or range_start[0],raw_end[1])
+        if verse(selected[0][0])!=range_start or verse(selected[-1][1])!=range_end:continue
+        combined=''
+        for _,_,text in selected:
+            joiner='' if not combined or not text or combined[-1].isspace() or text[0].isspace() else ' '
+            combined+=joiner+text
+        if emphasis_text_map(combined)[0]!=emphasis_text_map(raw_text)[0]:continue
+        replacement=(f'{range_start[0]}:{range_start[1]}',f'{range_end[0]}:{range_end[1]}',combined)
+        merged_spans[matching[0]:matching[-1]+1]=[replacement]
+    spans=merged_spans
     split=[]
     for span_start,span_end,span_text in spans:
         start_ref,end_ref=verse(span_start),verse(span_end)
@@ -638,7 +714,9 @@ def resolve_translation_range(book,chapter,start_verse,end,chapter_verses):
         start=(chapter,start_verse)
         if end is None:end=start
     if start[0] not in chapter_verses or start[1] not in chapter_verses[start[0]]:
-        raise ValueError(f'{book} has no verse {start[0]}:{start[1]}.')
+        if (is_configured_omission(book,start) and start[1]-1 in chapter_verses[start[0]]):
+            start=(start[0],start[1]-1)
+        else:raise ValueError(f'{book} has no verse {start[0]}:{start[1]}.')
     end_chapter,end_verse=end
     if end_chapter>last_chapter:
         end=book_end
@@ -647,7 +725,9 @@ def resolve_translation_range(book,chapter,start_verse,end,chapter_verses):
     elif end_verse is None or end_verse>max(chapter_verses[end_chapter]):
         end=(end_chapter,max(chapter_verses[end_chapter]))
     if end[1] not in chapter_verses[end[0]]:
-        raise ValueError(f'{book} has no verse {end[0]}:{end[1]}.')
+        if (is_configured_omission(book,end) and end[1]-1 in chapter_verses[end[0]]):
+            end=(end[0],end[1]-1)
+        else:raise ValueError(f'{book} has no verse {end[0]}:{end[1]}.')
     if end<start:raise ValueError('The passage end must not come before its start.')
     return start,end
 
@@ -669,7 +749,8 @@ def run_units(book,rows,tsv,lang,force=False):
                 w.writerow(dict(zip(fields,[book,n,r[1],r[2],r[3],r[4],lang,'',r[5],r[6],r[7],r[8]])))
         args=['--db',str(DB),'--primary-tsv',str(tsv),'--sources',
               'Open Scriptures Hebrew Bible (OSHB/WLC)' if lang=='hebrew' else 'SBL Greek New Testament',
-              '--backend','chatgpt-plan','--chatgpt-profile',str(PROFILE),str(path)]
+              '--backend','chatgpt-plan','--chatgpt-profile',str(PROFILE),
+              '--index-model','gpt-6-luna','--index-reasoning-effort','high',str(path)]
         if force:args.append('--force')
         return translator.main(args,raise_errors=True)
 
@@ -689,13 +770,14 @@ def translation_chunk_heading(book,start,end,boundary_type):
     return f'{book} {a[0]}'
 
 def raw_text_markup(translation_id,raw,visible=False):
-    if not raw:return '',''
     panel_id=f'raw-text-{translation_id}'
     state='true' if visible else 'false'
     label='Hide raw text' if visible else 'Show raw text'
     hidden='' if visible else ' hidden'
     button=f'<button type="button" class="raw-toggle" aria-expanded="{state}" aria-controls="{panel_id}">{label}</button>'
-    panel=f'<section class="raw-panel" id="{panel_id}"{hidden}><h3>Raw text received</h3><pre class="raw-translation">{html.escape(raw)}</pre></section>'
+    content=(f'<pre class="raw-translation">{html.escape(raw)}</pre>' if raw else
+             '<p>No raw text was stored for this response.</p>')
+    panel=f'<section class="raw-panel" id="{panel_id}"{hidden}><h3>Raw text received</h3>{content}</section>'
     return button,panel
 
 def page(book='Gen',ref='',message=''):
@@ -708,8 +790,8 @@ def page(book='Gen',ref='',message=''):
 body{{font:17px/1.55 system-ui,sans-serif;max-width:850px;margin:36px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
 h1{{color:#294737}}form,.card{{background:white;border:1px solid #dddccf;border-radius:14px;padding:18px;margin:16px 0}}.chunk-header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.chunk-header h2{{margin:0}}.chunk-actions{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}.chunk-action{{padding:0;margin:0;border:0;background:transparent;flex:0 0 auto}}.chunk-action button,.raw-toggle{{font-size:.8em;padding:6px 10px}}.raw-panel h3{{font-size:1em;margin:.8em 0 .35em}}.raw-panel[hidden]{{display:none}}
 label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}
-button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
-.raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}.unit-heading{{margin:0 0 .55em;padding:0 0 .35em;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 .35em}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400}}
+button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
+.raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}.unit-heading{{margin:0 0 .55em;padding:0 0 .35em;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 .35em}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}
 </style><h1>Scripture Translation</h1><p class="muted">Sign in with ChatGPT to use your plan. Complete original-language translation units are kept intact.</p>
 <p><a href="/">Reader</a></p>
 <form id="translation-form" method="post" action="/translation">{auth}
@@ -748,6 +830,7 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None):
     with tsv.open(encoding='utf-8',newline='') as f:
         for row in csv.DictReader(f,delimiter='\t'):
             refs.append(verse(row['ref']))
+    available_refs=set(refs)
     chapters=sorted({r[0] for r in refs})
     if chapter not in chapters:raise ValueError(f'{book} has no chapter {chapter}.')
     db=db_open();segments=[];notes=[];covered=[]
@@ -761,9 +844,9 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None):
         raw=db.execute('SELECT raw_translation FROM translations WHERE id=?',(tid,)).fetchone()[0]
         preamble=extract_preverse_text(raw,start,spans)
         spans=split_spans_by_raw_verses(raw,spans)
-        spans=restore_emphasis(raw,spans)
         unit_notes=db.execute('SELECT ordinal,start_verse,end_verse,term,note FROM notes WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall()
         selected_rows=[n for n in unit_notes if verse(n[1])<=hi and verse(n[2])>=lo]
+        selected_rows.extend(omitted_verse_note_rows(book,start,end,available_refs,selected_rows))
         selected_notes=group_anchored_notes(selected_rows)
         restore_note_emphasis(raw,selected_notes)
         chapter_units.append((tid,spans,selected_notes,preamble,start))
@@ -795,12 +878,12 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None):
         counts={}
         if display_preamble:
             address=verse(unit_start)
-            segments.append((address,f'<div class="unit-heading" data-verse="{address[0]}:{address[1]}">{markdown_html(display_preamble,footnotes=footnote_map,ref_counts=counts)}</div>'))
+            segments.append((address,f'<div class="unit-heading" data-verse="{address[0]}:{address[1]}">{markdown_html(display_preamble,footnotes=footnote_map,ref_counts=counts,allow_bold=False,allow_italic=False)}</div>'))
         for s in display_spans:
             if verse(s[0])<=hi and verse(s[1])>=lo:
                 address=verse(s[0]);label=display_verse_label(s[0],s[1],chapter)
                 verse_key=f'{address[0]}:{address[1]}'
-                segments.append((address,f'<div class="verse-row" data-verse="{verse_key}" data-end-verse="{s[1]}">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{label}</sup> ",footnotes=footnote_map,ref_counts=counts,allow_bold=False)}</div>'))
+                segments.append((address,f'<div class="verse-row" data-verse="{verse_key}" data-end-verse="{s[1]}">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{label}</sup> ",footnotes=footnote_map,ref_counts=counts,allow_bold=False,allow_italic=False)}</div>'))
                 a,b=verse(s[0]),verse(s[1])
                 if a[0]==b[0]==chapter:covered.extend(range(a[1],b[1]+1))
     for (anchor,_,tid,n) in chapter_notes:
@@ -840,9 +923,9 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
 .reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
 .reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
-.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em}}
+.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em}}
 .psalm-stanza{{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}}.psalm-stanza span[lang="he"]{{font-size:1.3em;font-weight:700}}
-.reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote p{{margin:.2em 0}}.footnote:target{{background:#f2f5ef}}
+.reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote p{{margin:.2em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}
 @media (orientation:portrait){{body{{font-size:17px;margin:12px auto;height:calc(100vh - 24px);height:calc(100dvh - 24px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.8fr);gap:10px}}}}
 </style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><a href="/translation">Translation service</a></header>
 <form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{nxt}</form>
@@ -908,6 +991,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
             if not ChatGPTPlan(PROFILE).profile: raise ValueError('Sign in with ChatGPT before requesting translations.')
             action=form.get('action',['translate'])[0]
+            available_refs=set()
             if action=='requery':
                 book=form.get('book',[''])[0]
                 if book not in BOOKS:raise ValueError('Choose a supported canonical book for re-query.')
@@ -916,6 +1000,8 @@ class Handler(BaseHTTPRequestHandler):
                 if start>end:raise ValueError('Invalid translation unit range.')
                 ref=form.get('display_ref',[''])[0]
                 units,tsv,lang=corpus_for(book);db=db_open()
+                with tsv.open(encoding='utf-8',newline='') as source:
+                    available_refs={verse(row['ref']) for row in csv.DictReader(source,delimiter='\t')}
                 selected_ref=f'{unit_start}-{unit_end}'
                 rows=selected_units(db,book,selected_ref)
                 if len(rows)!=1 or rows[0][1]!=unit_start or rows[0][2]!=unit_end:
@@ -941,6 +1027,7 @@ class Handler(BaseHTTPRequestHandler):
                 with tsv.open(encoding='utf-8',newline='') as source:
                     for row in csv.DictReader(source,delimiter='\t'):
                         address=verse(row['ref']);chapter_verses.setdefault(address[0],[]).append(address[1])
+                available_refs={(ch,v) for ch,verses in chapter_verses.items() for v in verses}
                 start,end=resolve_translation_range(book,chapter,start_verse,end,chapter_verses)
                 selected_ref=f'{start[0]}:{start[1]}-{end[0]}:{end[1]}'
                 db=db_open();rows=selected_units(db,book,selected_ref)
@@ -953,16 +1040,17 @@ class Handler(BaseHTTPRequestHandler):
                     detail=(problem[2] if problem and problem[2] else (problem[1] if problem else 'not translated'))
                     heading=translation_chunk_heading(book,r[1],r[2],r[5])
                     action=requery_form(book,r[1],r[2],ref)
-                    raw_button,raw_panel=raw_text_markup(problem[0],problem[3],visible=True) if problem and problem[3] else ('','')
+                    raw_button,raw_panel=raw_text_markup(problem[0],problem[3],visible=bool(problem and problem[3])) if problem else ('','')
                     cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}</article>')
                     continue
                 tid,raw,status=rec
                 spans=coalesce_display_spans(db.execute('SELECT start_verse,end_verse,translated_text FROM spans WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall())
                 note_rows=db.execute('SELECT start_verse,end_verse,term,note FROM notes WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall()
-                notes=group_anchored_notes((i,*n) for i,n in enumerate(note_rows,1))
+                indexed_note_rows=[(i,*n) for i,n in enumerate(note_rows,1)]
+                indexed_note_rows.extend(omitted_verse_note_rows(book,r[1],r[2],available_refs,indexed_note_rows))
+                notes=group_anchored_notes(indexed_note_rows)
                 preamble=extract_preverse_text(raw,r[1],spans)
                 spans=split_spans_by_raw_verses(raw,spans)
-                spans=restore_emphasis(raw,spans)
                 restore_note_emphasis(raw,notes)
                 display_spans,positions,display_preamble=prepare_note_markers(spans,notes,preamble,r[1])
                 notes.sort(key=lambda n:positions[n['ordinal']])
@@ -973,11 +1061,11 @@ class Handler(BaseHTTPRequestHandler):
                     for source_ordinal in n['ordinals']:footnotes[source_ordinal]=entry
                     if letter:=note_letter(n['term']):footnotes[f'letter:{letter}']=entry
                 ref_counts={}
-                preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=ref_counts) if display_preamble else ''
+                preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=ref_counts,allow_bold=False,allow_italic=False) if display_preamble else ''
                 verse_parts=[]
                 for i,s in enumerate(display_spans):
                     label=display_verse_label(s[0],s[1],verse(r[1])[0])
-                    verse_parts.append(f'<div class="verse-row">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=ref_counts,allow_bold=False)}</div>')
+                    verse_parts.append(f'<div class="verse-row">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=ref_counts,allow_bold=False,allow_italic=False)}</div>')
                 note_items=''.join(render_note(i+1,n['term'],n['note'],f'footnote-{tid}-{n["ordinal"]}',f'footnote-ref-{tid}-{n["ordinal"]}') for i,n in enumerate(notes))
                 heading=translation_chunk_heading(book,r[1],r[2],r[5])
                 action=requery_form(book,r[1],r[2],ref)
