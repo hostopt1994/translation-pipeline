@@ -20,6 +20,22 @@ AUTH='https://auth.openai.com'
 API='https://api.openai.com/v1'
 SCOPES='openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
 
+class ResponseNotCompletedError(RuntimeError):
+    def __init__(self,message,partial_text='',response_id=None):
+        super().__init__(message)
+        self.partial_text=partial_text or ''
+        self.response_id=response_id
+
+def response_output_text(response):
+    if not isinstance(response,dict):return ''
+    parts=[]
+    for item in response.get('output',[]) or []:
+        if not isinstance(item,dict):continue
+        for part in item.get('content',[]) or []:
+            if isinstance(part,dict) and part.get('type')=='output_text' and isinstance(part.get('text'),str):
+                parts.append(part['text'])
+    return ''.join(parts)
+
 def b64u(raw): return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 def dec64(value): return base64.urlsafe_b64decode(value+'='*((4-len(value)%4)%4))
 def form(fields): return urllib.parse.urlencode(fields).encode()
@@ -131,7 +147,7 @@ class ChatGPTPlan:
         req=urllib.request.Request(API+'/responses',data=json.dumps(payload).encode(),method='POST',headers={'Authorization':'Bearer '+self.access_token(),'Content-Type':'application/json','Accept':'text/event-stream','User-Agent':'DailySoulcraft-Scripture/1.0'})
         try:r=urllib.request.urlopen(req,timeout=240)
         except urllib.error.HTTPError as e:raise RuntimeError(f'ChatGPT HTTP {e.code}: {e.read(1800).decode("utf-8","replace")}') from e
-        out=[];completed=False
+        out=[];completed=False;response_id=None
         with r:
             for line in r:
                 if not line.startswith(b'data: '):continue
@@ -139,9 +155,35 @@ class ChatGPTPlan:
                 if raw==b'[DONE]':continue
                 try:event=json.loads(raw)
                 except ValueError:continue
-                if event.get('type')=='response.output_text.delta':out.append(event.get('delta',''))
-                elif event.get('type')=='response.completed':completed=True
-                elif event.get('type') in ('response.failed','error'):
-                    raise RuntimeError(event.get('response',{}).get('error',{}).get('message','ChatGPT request failed.'))
-        if not completed or not ''.join(out).strip():raise RuntimeError('ChatGPT did not return a complete response.')
-        return ''.join(out).strip()
+                kind=event.get('type')
+                if kind=='response.output_text.delta':out.append(event.get('delta',''))
+                elif kind=='response.output_text.done' and not out and event.get('text'):
+                    out.append(event['text'])
+                elif kind=='response.completed':
+                    completed=True
+                    response=event.get('response') or {}
+                    response_id=response.get('id')
+                    if not out:out.append(response_output_text(response))
+                elif kind=='response.incomplete':
+                    response=event.get('response') or {}
+                    response_id=response.get('id')
+                    if not out:out.append(response_output_text(response))
+                    details=response.get('incomplete_details') or {}
+                    reason=details.get('reason') or 'no reason supplied'
+                    raise ResponseNotCompletedError(f'ChatGPT response ended incomplete ({reason}).',
+                                                    ''.join(out).strip(),response_id)
+                elif kind=='response.failed':
+                    response=event.get('response') or {}
+                    response_id=response.get('id')
+                    if not out:out.append(response_output_text(response))
+                    message=(response.get('error') or {}).get('message') or 'ChatGPT response failed.'
+                    raise ResponseNotCompletedError(message,''.join(out).strip(),response_id)
+                elif kind=='error':
+                    raise ResponseNotCompletedError(event.get('message') or 'ChatGPT request failed.',
+                                                    ''.join(out).strip(),response_id)
+        text=''.join(out).strip()
+        if not completed:
+            raise ResponseNotCompletedError('ChatGPT stream ended before response.completed.',text,response_id)
+        if not text:
+            raise ResponseNotCompletedError('ChatGPT completed without returning text.',text,response_id)
+        return text

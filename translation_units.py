@@ -215,7 +215,7 @@ def choose_cuts(keys,verses,secondary,lang,max_words,min_words,second_lang):
  indices.reverse()
  return [(keys[i-1],scores[i],cues[i]) for i in indices]
 
-def build_units(verses,initial,secondary,lang,second_lang,max_words,min_words,psalm_units=False):
+def build_units(verses,initial,secondary,lang,second_lang,max_words,min_words,psalm_units=False,book=None):
  if psalm_units:
   grouped=OrderedDict()
   for key,text in verses.items():grouped.setdefault(key[0],[]).append((key,text))
@@ -264,12 +264,48 @@ def build_units(verses,initial,secondary,lang,second_lang,max_words,min_words,ps
      'boundary_type':boundary_type,'boundary_evidence':evidence,'boundary_note':note,
      'status':status})
   return units
- keys=list(verses);cut_map={k:(kind,mark,'documented_or_editorial') for k,(kind,mark) in initial.items() if k in keys[:-1]}
+ keys=list(verses);initial=dict(initial)
+ if book=='Num':
+  # Numbers 1:20–47 is one census unit in the source text. Keep its internal
+  # verse boundaries out of the heuristic splitter, regardless of source marks.
+  for verse_number in range(20,47):initial.pop((1,verse_number),None)
+  if (1,19) in keys[:-1]:initial[(1,19)]=('editorial_paragraph','Numbers 1 census section boundary')
+  if (1,47) in keys[:-1]:initial[(1,47)]=('editorial_paragraph','Numbers 1 census section boundary')
+  # Balaam's third oracle, Numbers 24:3–9, is its own translation unit.
+  for verse_number in range(3,9):initial.pop((24,verse_number),None)
+  if (24,2) in keys[:-1]:initial[(24,2)]=('editorial_paragraph','Numbers 24:3–9 oracle boundary')
+  if (24,9) in keys[:-1]:initial[(24,9)]=('editorial_paragraph','Numbers 24:3–9 oracle boundary')
+  # Keep the travel-list opening and divide the longer itinerary into manageable units.
+  for verse_number in range(5,49):initial.pop((33,verse_number),None)
+  if (33,1) in keys:
+   first_itinerary=keys.index((33,1))
+   if first_itinerary>0:
+    initial[keys[first_itinerary-1]]=('editorial_paragraph','Numbers 33 itinerary start boundary')
+  for verse_number in (3,4,15,36,40,49):
+   if (33,verse_number) in keys[:-1]:
+    initial[(33,verse_number)]=('editorial_paragraph','Numbers 33 itinerary section boundary')
+ if book=='Deut':
+  # Deuteronomy 27:15–26 is a single sequence of covenant curses.
+  for verse_number in range(15,26):initial.pop((27,verse_number),None)
+  if (27,14) in keys[:-1]:initial[(27,14)]=('editorial_paragraph','Deuteronomy 27:15–26 covenant curse section boundary')
+  if (27,26) in keys[:-1]:initial[(27,26)]=('editorial_paragraph','Deuteronomy 27:15–26 covenant curse section boundary')
+ if book=='Lev':
+  # Leviticus 18:6–16 is one continuous unit; ignore the OSHB spacing marks
+  # between its individual prohibitions while retaining the boundary after 18:16.
+  for verse_number in range(6,16):initial.pop((18,verse_number),None)
+ cut_map={k:(kind,mark,'documented_or_editorial') for k,(kind,mark) in initial.items() if k in keys[:-1]}
  spans=[];start=0
  for i,k in enumerate(keys):
   if k in cut_map or i==len(keys)-1:
    spans.append(keys[start:i+1]);start=i+1
  for span in spans:
+  if book=='Num' and ((span[0]==(1,20) and span[-1]==(1,47))
+                      or (span[0]==(24,3) and span[-1]==(24,9))
+                      or (span[0]==(33,5) and span[-1]==(33,15))
+                      or (span[0]==(33,16) and span[-1]==(33,36))
+                      or (span[0]==(33,37) and span[-1]==(33,40))
+                      or (span[0]==(33,41) and span[-1]==(33,49))):continue
+  if book=='Deut' and span[0]==(27,15) and span[-1]==(27,26):continue
   for k,score,cues in choose_cuts(span,verses,secondary,lang,max_words,min_words,second_lang):
    level='linguistic_cue' if score>=3 else 'size_constrained_low_confidence'
    cut_map[k]=(level,','.join(cues) or 'no_strong_cue',f'heuristic_score={score:g}')
@@ -355,7 +391,7 @@ def main(argv=None):
   elif args.book in OT and args.lxx_db and not (args.primary_tsv or args.primary_lxx_code):
    second=parse_lxx(args.lxx_db,args.lxx_code or LXX_CODES[args.book]);second_lang='greek'
   units=build_units(verses,breaks,second,lang,second_lang,args.max_words,args.min_words,
-                    psalm_units=args.book=='Ps')
+                    psalm_units=args.book=='Ps',book=args.book)
   for u in units:u['book']=args.book
   if args.out.is_dir():raise ValueError('--out must be a CSV filename, not a directory')
   args.out.parent.mkdir(parents=True,exist_ok=True)

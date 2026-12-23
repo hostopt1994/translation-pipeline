@@ -41,6 +41,21 @@ Results are persisted in `translations.sqlite` (or a custom `--db`). It stores t
 
 Start the local browser app with `python3 standalone_app.py`, then open `http://127.0.0.1:8765`. The root opens the Reader, which places chapter text and its notes side by side on wide screens and stacks them on narrow screens. The translation service is at `/translation`; enter a reference such as `Gen 1 1-5`, `Ps 22-23` (whole chapters), or `Phil 4:1-5:1`. Its result cards can invalidate and re-query an individual translation unit. The service downloads and caches the original-language source, creates and stores book-wide unit boundaries using the segmenter's Hebrew or Greek edition rules, then translates only missing complete units through the same Sign in with ChatGPT OAuth and Responses API flow used by DailySoulcraft's Scripture tab. It stores boundaries and translations in `translations.sqlite`. The OAuth profile is kept in a user-only permissions file under `scripture_app_data`. Hebrew boundaries use OSHB manuscript divisions and the segmenter's size fallback; Psalms remain one chapter per unit under 450 Hebrew words, while longer chapters are split at verse boundaries. Psalm 119 remains split into its 22 Hebrew-alphabet stanzas. An OpenLXX comparison is used only if you configure it in the generator, since the app does not assume a local OpenLXX database.
 
+## Offline reader site and Android app
+
+Run `python3 build_reader_site.py` to export the current configured reader content as a static site in `reader_site/`. That directory can be hosted on a static web host. It contains only the reader and no translation-service link or route.
+
+Keep the local `python3 standalone_app.py` server in authoring mode: it continues to expose `/translation` and the local reader link. For public upload, publish only `reader_site/`; do not expose the Python authoring server.
+
+The Android WebView app in `android-reader/` packages the same static site into its APK. Build it after exporting with:
+
+```bash
+cd android-reader
+./gradlew assembleDebug
+```
+
+The app has no Internet permission; the UI and exported chapter content are bundled, so first launch and reading work offline. A newer content snapshot is delivered by building and installing a newer APK.
+
 ## Whole-unit guarantee
 
 The input must be a `units_<book>.csv` file with `book`, `unit`, `start`, and `end` columns, where the IDs are consecutive starting at 1. The program rejects overlapping or unordered rows and verifies the boundaries exist in the primary original-language corpus. Adjacent selected rows must be contiguous relative to the corpus (no omitted source verse between them).

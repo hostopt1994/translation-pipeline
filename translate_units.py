@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 import xml.etree.ElementTree as ET
-from chatgpt_plan import ChatGPTPlan
+from chatgpt_plan import ChatGPTPlan, ResponseNotCompletedError
 
 DEFAULT_MODEL = "gpt-6.1-terra"
 DEFAULT_REASONING_EFFORT = "low"
@@ -35,6 +35,9 @@ TEMPLATE = """Do a new translation of {reference} into contemporary English usin
 NT = {"Matt","Mark","Luke","John","Acts","Rom","1Cor","2Cor","Gal","Eph","Phil","Col","1Thess","2Thess","1Tim","2Tim","Titus","Phlm","Heb","Jas","1Pet","2Pet","1John","2John","3John","Jude","Rev"}
 OT = {"Gen","Exod","Lev","Num","Deut","Josh","Judg","Ruth","1Sam","2Sam","1Kgs","2Kgs","1Chr","2Chr","Ezra","Neh","Esth","Job","Ps","Prov","Eccl","Song","Isa","Jer","Lam","Ezek","Dan","Hos","Joel","Amos","Obad","Jonah","Mic","Nah","Hab","Zeph","Hag","Zech","Mal"}
 VERSE_RE = re.compile(r"^(\d+):(\d+)$")
+
+# Source verse wording rendered under a neighboring displayed verse.
+SOURCE_VERSE_ALIASES = {'Num': {(25, 19): (26, 1)}}
 
 
 TEXT_SOURCES = {
@@ -304,7 +307,7 @@ def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
 def cleanup_superseded_incomplete(db):
     """Remove unfinished attempts for units that already have a complete result."""
     db.execute('''DELETE FROM translations
-        WHERE status IN ('pending','needs_review')
+        WHERE status IN ('pending','needs_review','translation_incomplete')
           AND EXISTS (
             SELECT 1 FROM translations AS completed
             WHERE completed.book=translations.book
@@ -324,7 +327,7 @@ def db_open(path):
       reference TEXT NOT NULL, source_unit TEXT, csv_metadata TEXT NOT NULL,
       sources TEXT NOT NULL, model TEXT NOT NULL, prompt TEXT NOT NULL, prompt_hash TEXT NOT NULL,
       raw_translation TEXT, translation_response_id TEXT,
-      structure_response_id TEXT, status TEXT NOT NULL DEFAULT 'pending',
+      structure_response_id TEXT, index_response TEXT, status TEXT NOT NULL DEFAULT 'pending',
       error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       UNIQUE(book,start_verse,end_verse,prompt_hash,model)
     );
@@ -351,6 +354,9 @@ def db_open(path):
     CREATE INDEX IF NOT EXISTS idx_span_lookup ON span_verses(book,chapter,verse);
     CREATE INDEX IF NOT EXISTS idx_note_lookup ON note_verses(book,chapter,verse);
     ''')
+    columns={row[1] for row in db.execute('PRAGMA table_info(translations)')}
+    if 'index_response' not in columns:
+        db.execute('ALTER TABLE translations ADD COLUMN index_response TEXT')
     cleanup_superseded_incomplete(db)
     db.commit()
     return db
@@ -362,7 +368,7 @@ def insert_unit(db, row, sources, model, prompt, force=False):
                    (row['book'],row['start'],row['end'],ph,model)).fetchone()
     if obj:
         if force:
-            db.execute('UPDATE translations SET status=?,raw_translation=NULL,translation_response_id=NULL,structure_response_id=NULL,error=NULL,updated_at=? WHERE id=?',('pending',utc(),obj[0]))
+            db.execute('UPDATE translations SET status=?,raw_translation=NULL,translation_response_id=NULL,structure_response_id=NULL,index_response=NULL,error=NULL,updated_at=? WHERE id=?',('pending',utc(),obj[0]))
             db.execute('DELETE FROM spans WHERE translation_id=?',(obj[0],))
             db.execute('DELETE FROM notes WHERE translation_id=?',(obj[0],))
             db.commit()
@@ -444,10 +450,12 @@ def index_prompt(row, raw):
 Bible passage: {row['reference']} (from {row['start']} to {row['end']}).
 Return chronological segments of the translated prose and separate explanatory notes.
 Anchor every segment and note to the most precise valid verse address(es) in chapter:verse form.
-If a sentence spans several verses, KEEP IT INTACT as one segment spanning those verses; never invent verse-by-verse sentences. Adjacent sentences may have overlapping verse ranges when they share verses; keep them in text order and the application will combine their ranges.
+Prefer identifying the text for each verse with that individual verse number instead of assigning a broad range to several verses. Split at verse boundaries wherever the existing translation text permits a reasonable split, even when the sentence continues across the boundary. Use a multi-verse range only when the text cannot reasonably be assigned at a verse boundary or the raw response itself marks a verse range.
+Keep the original wording intact and in order. Adjacent sentences or phrases may have overlapping verse ranges when they genuinely share verses; do not use an overlapping or blanket range just because the prose is continuous.
 Do not add, reinterpret, or rewrite content. Preserve the original translation wording.
 After adjacent overlapping sentence ranges are combined, the segments must cover all verses in order without gaps.
 A verse span can be single or multiple verses, but do not invent missing text or skip passages.
+For Numbers, source verse 25:19 (“after the plague”) is rendered at the beginning of displayed verse 26:1. When the text is labeled 26:1, count source verse 25:19 as covered there; do not duplicate or invent wording.
 Notes are only the source response's notes; if there are none, return [].
 If source material does not clearly identify a note's verse, attach it to the complete translation unit.
 
@@ -455,7 +463,7 @@ ORIGINAL RESPONSE:
 {raw}'''
 
 
-def verse_range(start,end,source_verses=None):
+def verse_range(start,end,source_verses=None,book=None,include_aliases=False):
     """Enumerate verses only inside a chapter; across chapters cannot infer verse counts.
 
     Cross-chapter spans indexed at endpoints and retained at span level; the application
@@ -464,7 +472,11 @@ def verse_range(start,end,source_verses=None):
     a,b=parse_verse(start),parse_verse(end)
     if a>b:raise ValueError(f'Backward span {start}–{end}')
     if source_verses is not None:
-        return sorted(ref for ref in source_verses if a<=ref<=b)
+        refs={ref for ref in source_verses if a<=ref<=b}
+        if include_aliases:
+            for source,target in SOURCE_VERSE_ALIASES.get(book,{}).items():
+                if target in refs:refs.add(source)
+        return sorted(refs)
     if a[0]==b[0]: return [(a[0],v) for v in range(a[1],b[1]+1)]
     return [(a[0],a[1]),(b[0],b[1])]
 
@@ -483,13 +495,20 @@ def validate_structure(data,row,source_verses=None):
         expected=None
     segments=data['segments']
     if not segments:raise ValueError('No translated segments')
-    prev=None
-    for seg in segments:
+    prev=None;previous_segment=None
+    for ordinal,seg in enumerate(segments,1):
         start,end=parse_verse(seg['start_verse']),parse_verse(seg['end_verse'])
         if not (minref<=start<=end<=maxref):raise ValueError('Segment outside unit')
-        if prev is not None and start<=prev:raise ValueError('Overlapping or unordered segments')
+        if prev is not None and start<=prev:
+            prior_start=parse_verse(previous_segment['start_verse'])
+            relation='out of order' if start<prior_start else 'overlapping'
+            current=f'{start[0]}:{start[1]}–{end[0]}:{end[1]}'
+            prior_end=previous_segment['end_verse']
+            prior=f'{previous_segment["start_verse"]}–{prior_end}'
+            raise ValueError(f'{relation.capitalize()} indexed segments: segment {ordinal-1} '
+                             f'{prior} and segment {ordinal} {current}')
         if not isinstance(seg['text'],str) or not seg['text'].strip():raise ValueError('Empty translated segment')
-        prev=end
+        prev=end;previous_segment=seg
     if available is None and (parse_verse(segments[0]['start_verse'])!=minref or prev!=maxref):
         raise ValueError('Segments do not cover first and last verse')
     # Same-chapter passages can be checked exhaustively. Cross-chapter passages
@@ -500,7 +519,11 @@ def validate_structure(data,row,source_verses=None):
             a,b=parse_verse(s['start_verse']),parse_verse(s['end_verse'])
             segment_verses=[ref for ref in available if a<=ref<=b]
             if not segment_verses:raise ValueError('Segment does not cover a source verse')
-            covered.extend(segment_verses)
+            segment_coverage=set(segment_verses)
+            for source,target in SOURCE_VERSE_ALIASES.get(row['book'],{}).items():
+                if target in segment_coverage and source not in covered and source not in segment_coverage:
+                    segment_coverage.add(source)
+            covered.extend(sorted(segment_coverage))
         if covered!=expected:raise ValueError('Verse indexing contains a gap or overlap')
     elif minref[0]==maxref[0]:
         expect=list(range(minref[1],maxref[1]+1))
@@ -518,44 +541,62 @@ def validate_structure(data,row,source_verses=None):
 
 
 def coalesce_overlapping_segments(data):
-    """Join adjacent, chronologically ordered segments with overlapping ranges."""
+    """Join contiguous text groups whose verse ranges overlap anywhere in the group."""
     if not isinstance(data,dict) or not isinstance(data.get('segments'),list):return
     merged=[]
     for segment in data['segments']:
-        combined=False
-        if (merged and isinstance(segment,dict) and isinstance(merged[-1],dict)
-                and isinstance(segment.get('text'),str) and isinstance(merged[-1].get('text'),str)):
-            try:
-                prior_start,prior_end=parse_verse(merged[-1]['start_verse']),parse_verse(merged[-1]['end_verse'])
-                start,end=parse_verse(segment['start_verse']),parse_verse(segment['end_verse'])
-            except (KeyError,TypeError,ValueError):
-                pass
-            else:
-                if prior_start<=start<=prior_end and start<=end:
-                    left=merged[-1]['text'];right=segment['text']
-                    joiner='' if not left or not right or left[-1].isspace() or right[0].isspace() else ' '
-                    merged[-1]['text']=left+joiner+right
-                    if end>prior_end:merged[-1]['end_verse']=segment['end_verse']
-                    combined=True
-        if not combined:merged.append(segment)
+        if not (isinstance(segment,dict) and isinstance(segment.get('text'),str)):
+            merged.append(segment);continue
+        try:start,end=parse_verse(segment['start_verse']),parse_verse(segment['end_verse'])
+        except (KeyError,TypeError,ValueError):
+            merged.append(segment);continue
+        overlapping=[]
+        for index,prior in enumerate(merged):
+            try:prior_start,prior_end=parse_verse(prior['start_verse']),parse_verse(prior['end_verse'])
+            except (KeyError,TypeError,ValueError):continue
+            if prior_start<=end and start<=prior_end:overlapping.append(index)
+        if not overlapping:
+            merged.append(segment);continue
+        first=min(overlapping)
+        group=merged[first:]+[segment]
+        group_starts=[parse_verse(item['start_verse']) for item in group]
+        group_ends=[parse_verse(item['end_verse']) for item in group]
+        text=''
+        for item in group:
+            part=item['text']
+            joiner='' if not text or not part or text[-1].isspace() or part[0].isspace() else ' '
+            text+=joiner+part
+        low=min(group_starts);high=max(group_ends)
+        merged[first:]=[{'start_verse':f'{low[0]}:{low[1]}',
+                         'end_verse':f'{high[0]}:{high[1]}','text':text}]
     data['segments']=merged
 
 
-def store_structure(db, tid, row, data, response_id,source_verses=None):
+def store_structure(db, tid, row, data, response_id,source_verses=None,preserve_notes=False):
     validate_structure(data,row,source_verses)
     with db:
         db.execute('DELETE FROM spans WHERE translation_id=?',(tid,))
-        db.execute('DELETE FROM notes WHERE translation_id=?',(tid,))
+        if not preserve_notes:db.execute('DELETE FROM notes WHERE translation_id=?',(tid,))
         for i,seg in enumerate(data['segments'],1):
             cur=db.execute('INSERT INTO spans(translation_id,ordinal,start_verse,end_verse,translated_text) VALUES (?,?,?,?,?)',
                            (tid,i,seg['start_verse'],seg['end_verse'],seg['text']))
-            for chapter,verse in verse_range(seg['start_verse'],seg['end_verse'],source_verses):
+            for chapter,verse in verse_range(seg['start_verse'],seg['end_verse'],source_verses,
+                                              row['book'],include_aliases=True):
                 db.execute('INSERT INTO span_verses VALUES (?,?,?,?)',(cur.lastrowid,row['book'],chapter,verse))
         for i,note in enumerate(data['notes'],1):
-            cur=db.execute('INSERT INTO notes(translation_id,ordinal,start_verse,end_verse,term,note) VALUES (?,?,?,?,?,?)',
-                           (tid,i,note['start_verse'],note['end_verse'],note['term'],note['note']))
+            if preserve_notes:
+                cur=db.execute('SELECT id FROM notes WHERE translation_id=? AND ordinal=?',(tid,i)).fetchone()
+                if not cur:continue
+                note_id=cur[0]
+                db.execute('DELETE FROM note_verses WHERE note_id=?',(note_id,))
+                db.execute('UPDATE notes SET start_verse=?,end_verse=? WHERE id=?',
+                           (note['start_verse'],note['end_verse'],note_id))
+            else:
+                cur=db.execute('INSERT INTO notes(translation_id,ordinal,start_verse,end_verse,term,note) VALUES (?,?,?,?,?,?)',
+                               (tid,i,note['start_verse'],note['end_verse'],note['term'],note['note']))
+                note_id=cur.lastrowid
             for chapter,verse in verse_range(note['start_verse'],note['end_verse'],source_verses):
-                db.execute('INSERT INTO note_verses VALUES (?,?,?,?)',(cur.lastrowid,row['book'],chapter,verse))
+                db.execute('INSERT INTO note_verses VALUES (?,?,?,?)',(note_id,row['book'],chapter,verse))
         db.execute('UPDATE translations SET status=?,structure_response_id=?,error=NULL,updated_at=? WHERE id=?',
                    ('complete',response_id,utc(),tid))
         cleanup_superseded_incomplete(db)
@@ -609,11 +650,25 @@ def run(args):
     stored_model=(f'codex/{args.codex_model or "default"}' if args.backend=='codex' else
                   f'chatgpt-plan/{plan_model}' if args.backend=='chatgpt-plan' else args.model)
     queued=[]
-    for row,sources,prompt in jobs:
-        tid,status=insert_unit(db,row,sources,stored_model,prompt,force=args.force)
-        if status=='complete':
-            print(f'[skip] {row["reference"]} already complete')
-        else: queued.append((tid,row,prompt))
+    if args.reindex_id is not None:
+        if len(jobs)!=1:raise ValueError('--reindex-id requires exactly one translation unit')
+        row=jobs[0][0]
+        stored=db.execute('SELECT book,start_verse,end_verse,raw_translation,status FROM translations WHERE id=?',
+                          (args.reindex_id,)).fetchone()
+        if (not stored or (stored[0],stored[1],stored[2])!=(row['book'],row['start'],row['end'])
+                or not stored[3] or stored[4]=='translation_incomplete'):
+            raise ValueError('The selected stored translation does not match this unit or has no raw text.')
+        with db:
+            db.execute('DELETE FROM spans WHERE translation_id=?',(args.reindex_id,))
+            db.execute('UPDATE translations SET status=?,structure_response_id=NULL,index_response=NULL,error=NULL,updated_at=? WHERE id=?',
+                       ('translated',utc(),args.reindex_id))
+        queued=[(args.reindex_id,row,jobs[0][2])]
+    else:
+        for row,sources,prompt in jobs:
+            tid,status=insert_unit(db,row,sources,stored_model,prompt,force=args.force)
+            if status=='complete':
+                print(f'[skip] {row["reference"]} already complete')
+            else: queued.append((tid,row,prompt))
     if not queued:
         print('All requested units are already complete.')
         return
@@ -624,8 +679,11 @@ def run(args):
         ref=row['reference']
         print(f'[{i}/{len(queued)}] {ref}',flush=True)
         try:
-            existing=db.execute('SELECT raw_translation FROM translations WHERE id=?',(tid,)).fetchone()[0]
+            stored=db.execute('SELECT raw_translation,status FROM translations WHERE id=?',(tid,)).fetchone()
+            existing=stored[0] if stored and stored[1]!='translation_incomplete' else None
+            response_stage='translation'
             structure=None
+            index_response_text=None
             if not existing:
                 if args.backend=='codex':
                     response=parse_codex_json(codex_exec(
@@ -650,11 +708,13 @@ def run(args):
             if args.no_index:
                 print('  Index pass disabled; raw translation preserved')
                 continue
+            response_stage='index'
             if args.backend=='codex':
                 if structure is None:
-                    structure=parse_codex_json(codex_exec(
+                    index_response_text=codex_exec(
                         index_prompt(row,raw),schema(),model=args.index_model or args.codex_model,
-                        reasoning_effort=args.index_reasoning_effort or args.reasoning_effort))
+                        reasoning_effort=args.index_reasoning_effort or args.reasoning_effort)
+                    structure=parse_codex_json(index_response_text)
                 data=structure
                 validate_structure(data,row,corpora[row['book']][0])
                 if compact(' '.join(s.get('text','') for s in data['segments']))!=compact(raw):
@@ -665,15 +725,33 @@ def run(args):
                          'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},
                          'input':[{'role':'user','content':index_prompt(row,raw)}],
                          'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}}
-                data=json.loads(plan_client.response(payload));response_id=None
+                index_response_text=plan_client.response(payload)
+                data=json.loads(index_response_text);response_id=None
             else:
                 resp=call_api(key,{'model':args.index_model or args.model,
                                    'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},'input':index_prompt(row,raw),
                                    'store':False,'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}})
-                data=json.loads(output_text(resp))
+                index_response_text=output_text(resp)
+                data=json.loads(index_response_text)
                 response_id=resp.get('id')
-            store_structure(db,tid,row,data,response_id,corpora[row['book']][0])
+            if index_response_text is None:
+                index_response_text=json.dumps(data,ensure_ascii=False,indent=2)
+            with db:
+                db.execute('UPDATE translations SET index_response=? WHERE id=?',(index_response_text,tid))
+            store_structure(db,tid,row,data,response_id,corpora[row['book']][0],preserve_notes=args.keep_notes)
             print(f'  Indexed {len(data["segments"])} passage spans and {len(data["notes"])} notes')
+        except ResponseNotCompletedError as e:
+            msg=str(e)
+            with db:
+                if response_stage=='translation':
+                    db.execute('''UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=?,updated_at=? WHERE id=?''',
+                               (e.partial_text or None,e.response_id,'translation_incomplete',msg[:3000],utc(),tid))
+                else:
+                    db.execute('UPDATE translations SET status=?,index_response=?,error=?,updated_at=? WHERE id=?',
+                               ('needs_review',e.partial_text, msg[:3000],utc(),tid))
+            print(f'  [incomplete response] {msg}',file=sys.stderr)
+            if e.partial_text:print(f'  Partial text preserved ({len(e.partial_text)} characters)')
+            if args.stop_on_error:raise
         except ApiQuotaError as e:
             # Preserve any already-translated text and all queued units for resumption.
             with db:
@@ -685,15 +763,15 @@ def run(args):
         except (RuntimeError,ValueError,KeyError,json.JSONDecodeError) as e:
             msg=str(e)
             with db:
-                db.execute('UPDATE translations SET status=?,error=?,updated_at=? WHERE id=?',
-                           ('needs_review',msg[:3000],utc(),tid))
+                db.execute('UPDATE translations SET status=?,index_response=COALESCE(?,index_response),error=?,updated_at=? WHERE id=?',
+                           ('needs_review',index_response_text,msg[:3000],utc(),tid))
             print(f'  [needs review] {msg}',file=sys.stderr)
             if args.stop_on_error:raise
         if args.delay:time.sleep(args.delay)
     status=dict(db.execute('SELECT status,COUNT(*) FROM translations GROUP BY status').fetchall())
     print(f'Finished. Database: {args.db}. Status counts: {status}')
     incomplete=db.execute('''SELECT id,book,reference,status,error FROM translations
-        WHERE status IN ('needs_review','pending') ORDER BY book,start_verse,end_verse,id''').fetchall()
+        WHERE status IN ('needs_review','pending','translation_incomplete') ORDER BY book,start_verse,end_verse,id''').fetchall()
     if incomplete:
         print('Units needing attention:')
         for tid,book,reference,state,error in incomplete:
@@ -749,6 +827,8 @@ def main(argv=None,raise_errors=False):
     p.add_argument('--dry-run',action='store_true',help='Print translation prompts; no API calls and no DB writes')
     p.add_argument('--no-index',action='store_true',help='Only store full responses, skip verse/note indexing')
     p.add_argument('--force',action='store_true',help='Regenerate completed rows and replace old translations')
+    p.add_argument('--reindex-id',type=int,help='Re-index one stored raw translation without requesting a new translation')
+    p.add_argument('--keep-notes',action='store_true',help='Keep existing note wording while refreshing note verse anchors')
     p.add_argument('--stop-on-error',action='store_true')
     p.add_argument('--delay',type=float,default=0.0,help='Delay in seconds between units')
     p.add_argument('--lookup',metavar='CHAPTER:VERSE',help='Show translations covering a verse in --db')
