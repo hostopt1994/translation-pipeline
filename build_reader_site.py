@@ -5,6 +5,7 @@ import csv
 import json
 from pathlib import Path
 import re
+import urllib.parse
 
 import standalone_app as app
 
@@ -21,7 +22,13 @@ ALIASES={
 }
 
 def staticize(page,book,chapter,catalog,root_prefix='../'):
-    page=re.sub(r'href="/reader\?book=[^"]+&chapter=(\d+)"',r'href="\1.html"',page)
+    def reader_link(match):
+        target_book=urllib.parse.unquote(match.group(1))
+        target_chapter=match.group(2)
+        if target_book==book:
+            return f'href="{target_chapter}.html"'
+        return f'href="../{target_book}/{target_chapter}.html"'
+    page=re.sub(r'href="/reader\?book=([^"&]+)(?:&amp;|&)chapter=(\d+)"',reader_link,page)
     page=page.replace('method="get" action="/reader"','method="get" action="#"')
     if re.search(r'(?:href|action)=["\']/translation(?:[/?#][^"\']*)?["\']',page,re.I):
         raise RuntimeError('Reader export contains a translation-service route.')
@@ -60,6 +67,7 @@ def main():
     html=html.replace('<script src="../offline.js"></script>','<script src="./offline.js"></script>')
     book=first.parent.name
     html=re.sub(r'href="(\d+\.html)"',lambda m:f'href="{book}/{m.group(1)}"',html)
+    html=re.sub(r'href="\.\./([^/\"]+)/(\d+\.html)"',r'href="\1/\2"',html)
     (OUT/'index.html').write_text(html,encoding='utf-8')
     print(f'Exported {len(pages)} offline reader pages for {len(catalog)} books to {OUT}')
 

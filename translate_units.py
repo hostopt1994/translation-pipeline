@@ -450,6 +450,9 @@ def index_prompt(row, raw):
 Bible passage: {row['reference']} (from {row['start']} to {row['end']}).
 Return chronological segments of the translated prose and separate explanatory notes.
 Anchor every segment and note to the most precise valid verse address(es) in chapter:verse form.
+Addresses must contain exactly chapter:verse and must not include a book number. For example, in 1 Samuel 3:2 use 3:2, never 1:3:2.
+Use the chapter number shown in the passage range. For example, in 2 Samuel 21:1–14 use 21:1 through 21:14, never 1:1 through 1:14.
+Even if the raw translation labels verses without chapter numbers, include the chapter from the passage range in every indexed address.
 Prefer identifying the text for each verse with that individual verse number instead of assigning a broad range to several verses. Split at verse boundaries wherever the existing translation text permits a reasonable split, even when the sentence continues across the boundary. Use a multi-verse range only when the text cannot reasonably be assigned at a verse boundary or the raw response itself marks a verse range.
 Keep the original wording intact and in order. Adjacent sentences or phrases may have overlapping verse ranges when they genuinely share verses; do not use an overlapping or blanket range just because the prose is continuous.
 Do not add, reinterpret, or rewrite content. Preserve the original translation wording.
@@ -482,6 +485,7 @@ def verse_range(start,end,source_verses=None,book=None,include_aliases=False):
 
 
 def validate_structure(data,row,source_verses=None):
+    normalize_index_addresses(data,row)
     coalesce_overlapping_segments(data)
     if not isinstance(data,dict) or not isinstance(data.get('segments'),list) or not isinstance(data.get('notes'),list):
         raise ValueError('Invalid structured response')
@@ -538,6 +542,51 @@ def validate_structure(data,row,source_verses=None):
         if not (minref<=a<=b<=maxref):raise ValueError('Note outside unit')
         if not isinstance(note['note'],str) or not note['note'].strip():raise ValueError('Empty note')
         if not isinstance(note['term'],str):raise ValueError('Invalid note term')
+
+
+def normalize_index_addresses(data,row):
+    """Correct common book-prefix and chapter-number mistakes in model addresses."""
+    if not isinstance(data,dict):return
+    book_number=re.match(r'^([1-3])',row.get('book',''))
+    address=re.compile(r'^(\d+):(\d+):(\d+)$')
+    collections=[data.get('segments',[]),data.get('notes',[])]
+    if book_number:
+        for collection in collections:
+            if not isinstance(collection,list):continue
+            for item in collection:
+                if not isinstance(item,dict):continue
+                for key in ('start_verse','end_verse'):
+                    value=item.get(key)
+                    if not isinstance(value,str):continue
+                    match=address.fullmatch(value)
+                    if match and match.group(1)==book_number.group(1):
+                        item[key]=f'{match.group(2)}:{match.group(3)}'
+    start,end=parse_verse(row['start']),parse_verse(row['end'])
+    if start[0]==end[0]:
+        for collection in collections:
+            if not isinstance(collection,list):continue
+            for item in collection:
+                if not isinstance(item,dict):continue
+                for key in ('start_verse','end_verse'):
+                    value=item.get(key)
+                    if isinstance(value,str) and re.fullmatch(r'\d+',value):
+                        verse_number=int(value)
+                        if start[1]<=verse_number<=end[1]:
+                            item[key]=f'{start[0]}:{verse_number}'
+    if start[0]==end[0] and start[0]!=1:
+        addresses=[]
+        for collection in collections:
+            if not isinstance(collection,list):continue
+            for item in collection:
+                if not isinstance(item,dict):continue
+                for key in ('start_verse','end_verse'):
+                    value=item.get(key)
+                    if isinstance(value,str) and VERSE_RE.fullmatch(value):
+                        addresses.append((item,key,parse_verse(value)))
+        if (addresses and all(ref[0]==1 and start[1]<=ref[1]<=end[1]
+                              for _,_,ref in addresses)):
+            for item,key,ref in addresses:
+                item[key]=f'{start[0]}:{ref[1]}'
 
 
 def coalesce_overlapping_segments(data):

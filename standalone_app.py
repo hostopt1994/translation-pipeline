@@ -335,15 +335,33 @@ def clean_note_text(text,remove_bare_marker=False):
     if remove_bare_marker and re.fullmatch(r'(?:\d+[.)]?|[A-Za-z]|[*†‡§¶])',text):return ''
     return text.strip()
 
+def verse_only_note_header(text):
+    text=clean_note_text(text).strip().strip('*_').strip()
+    return bool(re.fullmatch(
+        r'(?i)(?:verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
+        r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]?',text))
+
+def strip_leading_verse_note_header(text):
+    text=(text or '').lstrip()
+    wrapped=re.match(r'^(?:\*\*|__)(.+?)(?:\*\*|__)(?=\s|[.:]|$)',text)
+    if wrapped:text=wrapped.group(1)+text[wrapped.end():]
+    match=re.match(
+        r'(?i)^(?:verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
+        r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]\s*',text)
+    return text[match.end():].lstrip() if match else text
+
 def render_note(number,term,body,identifier=None,ref_id=None):
     term=clean_note_text(term,remove_bare_marker=True)
+    body=clean_note_text(body)
+    if verse_only_note_header(term):term=''
+    body=strip_leading_verse_note_header(body)
+    if term and emphasis_text_map(term)[0].strip().casefold()==emphasis_text_map(body)[0].strip().casefold():
+        term=''
     target=f' id="{html.escape(identifier,quote=True)}"' if identifier else ''
     link_id=f' id="{html.escape(ref_id,quote=True)}"' if ref_id else ''
     link=f'<a href="#{html.escape(ref_id,quote=True)}-1"{link_id}>{number}.</a>' if ref_id else f'{number}.'
     heading=f' <strong>{inline_markup(term)}</strong>' if term else ''
-    body=clean_note_text(body)
-    if term:
-        body=re.sub(r'^\((?:verse|verses)\s+\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+)*\)\s*', '', body, flags=re.IGNORECASE)
+    body=re.sub(r'^\((?:verse|verses)\s+\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+)*\)\s*', '', body, flags=re.IGNORECASE)
     if not term:
         content=markdown_html(body,prefix=link+' ')
         if not content:content=link
@@ -363,6 +381,103 @@ def db_open():
     db.commit()
     return db
 
+REQUESTED_UNIT_OVERRIDES={
+    '1Chr':[('1:1','1:23'),('1:24','1:42'),('2:1','2:20'),
+            ('2:27','2:55'),('3:1','3:9'),('5:27','5:41'),
+            ('6:1','6:15'),('6:16','6:34'),('6:35','6:66'),
+            ('7:1','7:29'),('8:1','8:28'),('9:1','9:32'),
+            ('11:26','11:47'),('12:20','12:41'),('14:1','14:17'),
+            ('15:1','15:29'),('23:1','23:20'),('27:1','27:34'),
+            ('28:1','28:21')],
+    '2Chr':[('3:1','3:17'),('4:1','4:22'),('5:1','5:10')],
+    'Ezra':[('4:8','4:16'),('4:17','4:22'),('5:6','5:17'),('6:1','6:12'),('9:3','10:1')],
+}
+
+def apply_requested_unit_overrides(units, source_verses, requested):
+    """Apply user-requested translation unit groupings to stored boundaries."""
+    result=[]
+    ordered_addresses=sorted(source_verses)
+    address_positions={address:index for index,address in enumerate(ordered_addresses)}
+    def groups(addresses):
+        groups=[]
+        for address in sorted(addresses):
+            if not groups or address_positions[address] != address_positions[groups[-1][-1]]+1:
+                groups.append([])
+            groups[-1].append(address)
+        return groups
+    def make_row(start,end,metadata):
+        first,last=verse(start),verse(end)
+        covered=[(address,text) for address,text in source_verses.items()
+                 if first<=address<=last]
+        return (0,start,end,len(covered),sum(len(text.split()) for _,text in covered),*metadata)
+    for start,end in requested:
+        if any(verse(start)<=address<=verse(end) for address in source_verses):
+            result.append(make_row(start,end,('custom_translation_unit','requested_unit_boundary',
+                                              'user_requested_book_grouping','provisional')))
+    for row in units:
+        first,last=verse(row[1]),verse(row[2])
+        overlaps=any(first<=verse(end) and last>=verse(start) for start,end in requested)
+        if not overlaps:
+            result.append(row)
+            continue
+        leftover=[address for address in ordered_addresses if first<=address<=last
+                  and not any(verse(start)<=address<=verse(end) for start,end in requested)]
+        for refs in groups(leftover):
+            result.append(make_row(f'{refs[0][0]}:{refs[0][1]}',
+                                   f'{refs[-1][0]}:{refs[-1][1]}',row[5:]))
+    covered=set()
+    for row in result:
+        first,last=verse(row[1]),verse(row[2])
+        covered.update(address for address in ordered_addresses if first<=address<=last)
+    for refs in groups(set(ordered_addresses)-covered):
+        result.append(make_row(f'{refs[0][0]}:{refs[0][1]}',
+                               f'{refs[-1][0]}:{refs[-1][1]}',
+                               ('custom_translation_unit','recovered_source_gap',
+                                'retained_source_verse_outside_requested_ranges','provisional')))
+    result.sort(key=lambda row:verse(row[1]))
+    return [(i,*row[1:]) for i,row in enumerate(result,1)]
+
+def merge_short_incomplete_units(db,book,units):
+    """Fold short uncompleted units backward without changing completed units."""
+    if not units:return units
+    completed={(start,end) for start,end in db.execute(
+        "SELECT start_verse,end_verse FROM translations WHERE book=? AND status='complete'",(book,))}
+    groups=[]
+    old_ranges={(row[1],row[2]) for row in units}
+    for row in units:
+        key=(row[1],row[2])
+        is_complete=key in completed
+        if is_complete:
+            groups.append(([row],True))
+        elif row[3] <= 2 and groups and not groups[-1][1]:
+            groups[-1][0].append(row)
+        else:
+            groups.append(([row],False))
+    merged=[]
+    for rows,_fixed in groups:
+        first,last=rows[0],rows[-1]
+        if len(rows)==1:
+            merged.append((0,*first[1:]))
+            continue
+        start,end=first[1],last[2]
+        merged.append((0,start,end,sum(row[3] for row in rows),sum(row[4] for row in rows),
+                       'contextual_merge','adjacent_short_units',
+                       'one_or_two_verse_unit_joined_to_previous_incomplete_unit','provisional'))
+    merged=[(index,*row[1:]) for index,row in enumerate(merged,1)]
+    if merged==units:return units
+    new_ranges={(row[1],row[2]) for row in merged}
+    with db:
+        db.execute('DELETE FROM app_units WHERE book=?',(book,))
+        db.executemany('INSERT INTO app_units VALUES (?,?,?,?,?,?,?,?,?,?)',[
+          (book,*row) for row in merged])
+        for start,end in old_ranges-new_ranges:
+            db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=?
+              WHERE book=? AND start_verse=? AND end_verse=?
+                AND status NOT IN ('complete','superseded')''',
+              ('Merged into a preceding short translation unit for added context.',
+               translator.utc(),book,start,end))
+    return merged
+
 def corpus_for(book):
     DATA.mkdir(exist_ok=True)
     cache=DATA/'sources'; cache.mkdir(exist_ok=True)
@@ -371,15 +486,70 @@ def corpus_for(book):
     if saved and Path(saved[1]).is_file():
         path=Path(saved[1])
         units=db.execute('SELECT unit,start,end,verses,words,boundary_type,boundary_evidence,boundary_note,status FROM app_units WHERE book=? ORDER BY unit',(book,)).fetchall()
-        if book not in ('Ps','Lev','Num','Deut'):return units,path,saved[0]
+        if book in REQUESTED_UNIT_OVERRIDES:
+            source_verses=segmenter.parse_tsv(path)
+            requested=list(REQUESTED_UNIT_OVERRIDES[book])
+            if book=='2Chr':
+                chapter_verses={}
+                for chapter,number in source_verses:
+                    if chapter>=11:
+                        chapter_verses.setdefault(chapter,[]).append(number)
+                requested.extend((f'{chapter}:{min(numbers)}',f'{chapter}:{max(numbers)}')
+                                 for chapter,numbers in sorted(chapter_verses.items()))
+            adjusted=apply_requested_unit_overrides(units,source_verses,requested)
+            if adjusted!=units:
+                current={(row[1],row[2]) for row in adjusted}
+                custom_ranges=set(requested)
+                with db:
+                    db.execute('DELETE FROM app_units WHERE book=?',(book,))
+                    db.executemany('INSERT INTO app_units VALUES (?,?,?,?,?,?,?,?,?,?)',[
+                      (book,*row) for row in adjusted])
+                    for tid,start,end in db.execute(
+                            "SELECT id,start_verse,end_verse FROM translations WHERE book=? AND status!='superseded'",
+                            (book,)).fetchall():
+                        first,last=verse(start),verse(end)
+                        intersects=any(first<=verse(target_end) and last>=verse(target_start)
+                                       for target_start,target_end in custom_ranges)
+                        if intersects and (start,end) not in current:
+                            db.execute("UPDATE translations SET status='superseded',error=?,updated_at=? WHERE id=?",
+                                       (f'Replaced by the requested {book} translation units.',translator.utc(),tid))
+                units=adjusted
+        if book=='2Kgs':
+            old_first=('22:3','22:15')
+            old_next=('22:16','23:8')
+            current={(row[1],row[2]) for row in units}
+            if old_first in current and old_next in current:
+                source_verses=segmenter.parse_tsv(path)
+                changes={old_first:('22:3','22:13'),old_next:('22:14','23:8')}
+                updated=[]
+                for row in units:
+                    start,end=changes.get((row[1],row[2]),(row[1],row[2]))
+                    first,last=verse(start),verse(end)
+                    contained=[(address,text) for address,text in source_verses.items()
+                               if first<=address<=last]
+                    updated.append((row[0],start,end,len(contained),
+                                    sum(len(text.split()) for _,text in contained),*row[5:]))
+                with db:
+                    db.execute('DELETE FROM app_units WHERE book=?',(book,))
+                    db.executemany('INSERT INTO app_units VALUES (?,?,?,?,?,?,?,?,?,?)',[
+                      (book,*row) for row in updated])
+                    db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=?
+                      WHERE book='2Kgs' AND status!='superseded'
+                        AND (start_verse='22:3' AND end_verse='22:15'
+                             OR start_verse='22:16' AND end_verse='23:8')''',
+                      ('Replaced by 2 Kings units with 22:14–15 moved into the next chunk.',translator.utc()))
+                units=updated
+        if book not in ('Ps','Lev','Num','Deut','2Sam','1Kgs'):
+            units=merge_short_incomplete_units(db,book,units)
+            return units,path,saved[0]
         if book=='Ps':
             verses=segmenter.parse_tsv(path);breaks={}
         elif book=='Lev':
             source_xml=cache/'Lev.xml'
             if not source_xml.is_file():return units,path,saved[0]
             verses,breaks,_=segmenter.parse_oshb(source_xml)
-        elif book=='Deut':
-            source_xml=cache/'Deut.xml'
+        elif book in ('Deut','2Sam','1Kgs'):
+            source_xml=cache/f'{book}.xml'
             if not source_xml.is_file():return units,path,saved[0]
             verses,breaks,_=segmenter.parse_oshb(source_xml)
         else:
@@ -389,7 +559,9 @@ def corpus_for(book):
         for row in rebuilt:row['book']=book
         expected=[(row['start'],row['end']) for row in rebuilt]
         current=[(row[1],row[2]) for row in units]
-        if current==expected:return units,path,saved[0]
+        if current==expected:
+            units=merge_short_incomplete_units(db,book,units)
+            return units,path,saved[0]
         with db:
             db.execute('DELETE FROM app_units WHERE book=?',(book,))
             db.executemany('INSERT INTO app_units VALUES (?,?,?,?,?,?,?,?,?,?)',[
@@ -426,6 +598,26 @@ def corpus_for(book):
                                 'Replaced by the Numbers 33 itinerary translation units.')
                         db.execute("UPDATE translations SET status='superseded',error=?,updated_at=? WHERE id=?",
                                    (reason,translator.utc(),tid))
+            elif book=='2Sam':
+                for tid,start,end,state in db.execute(
+                        "SELECT id,start_verse,end_verse,status FROM translations WHERE book='2Sam' AND status!='superseded'").fetchall():
+                    roster_overlap=verse(start)<=(23,38) and verse(end)>=(23,24)
+                    if roster_overlap and (start,end)!=('23:24','23:38'):
+                        db.execute("UPDATE translations SET status='superseded',error=?,updated_at=? WHERE id=?",
+                                   ('Replaced by the unified 2 Samuel 23:24–38 translation unit.',translator.utc(),tid))
+            elif book=='1Kgs':
+                for tid,start,end,state in db.execute(
+                        "SELECT id,start_verse,end_verse,status FROM translations WHERE book='1Kgs' AND status!='superseded'").fetchall():
+                    roster_overlap=verse(start)<=(4,19) and verse(end)>=(4,1)
+                    chapter_transition_overlap=(verse(start)<=(9,9) and verse(end)>=(8,54))
+                    valid_transition_units={('8:54','8:66'),('9:1','9:9')}
+                    if ((roster_overlap and (start,end)!=('4:1','4:19'))
+                            or (chapter_transition_overlap and (start,end) not in valid_transition_units)):
+                        reason=('Replaced by the unified 1 Kings 4:1–19 translation unit.'
+                                if roster_overlap else
+                                'Replaced by 1 Kings units with 9:1 beginning the 9:1–9:9 chunk.')
+                        db.execute("UPDATE translations SET status='superseded',error=?,updated_at=? WHERE id=?",
+                                   (reason,translator.utc(),tid))
             else:
                 db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=?
                   WHERE book='Deut' AND status!='superseded' AND NOT EXISTS (
@@ -435,6 +627,7 @@ def corpus_for(book):
                    translator.utc()))
         units=[(u['unit'],u['start'],u['end'],u['verses'],u['words'],u['boundary_type'],
                 u['boundary_evidence'],u['boundary_note'],u['status']) for u in rebuilt]
+        units=merge_short_incomplete_units(db,book,units)
         return units,path,saved[0]
     if book in segmenter.OT:
         path=cache/f'{book}.xml'
@@ -458,7 +651,9 @@ def corpus_for(book):
            u['boundary_evidence'],u['boundary_note'],u['status']) for u in units])
         db.execute('INSERT OR REPLACE INTO app_books VALUES (?,?,?,?)',
           (book,lang,str(tsv),translator.utc()))
-    return units,tsv,lang
+    rows=[(u['unit'],u['start'],u['end'],u['verses'],u['words'],u['boundary_type'],
+           u['boundary_evidence'],u['boundary_note'],u['status']) for u in units]
+    return merge_short_incomplete_units(db,book,rows),tsv,lang
 
 def verse(s):
     m=re.fullmatch(r'(\d+):(\d+)',s.strip())
@@ -472,12 +667,93 @@ def display_verse_label(start,end,current_chapter=None):
         return f'{first[1]}–{last[1]}' if current_chapter in (None,first[0]) else f'{first[0]}:{first[1]}–{last[1]}'
     return f'{first[0]}:{first[1]}–{last[0]}:{last[1]}'
 
-def repeat_open_quotes_at_verse_breaks(spans,active=None):
+JOB_SPEAKER_INTRO_RE=re.compile(
+    r'^\s*(?:(?:Then|Now)\s+)?(?:Job|Eliphaz|Bildad(?: the Shuhite)?|'
+    r'Zophar(?: the Naamathite)?|Elihu|Yahweh|the LORD|God|the accuser|'
+    r'his wife|a messenger|the messenger)\b[^:\n]*\b'
+    r'(?:answered|replied|responded|said|spoke|began to speak|'
+    r'continued(?: his)? (?:discourse|speaking))\b[^:\n]*:',
+    re.IGNORECASE)
+JOB_SPEECH_END_RE=re.compile(
+    r'\b(?:thus|so)\s+(?:ended|concluded|finished)\s+the words of\b|'
+    r'\bthe words of\b.*?\b(?:are|were)\s+(?:ended|concluded|finished)\b',
+    re.IGNORECASE)
+JOB_NESTED_SPEECH_INTRO_RE=re.compile(r'\bI will say to God:\s*$',re.IGNORECASE)
+JOB_OUTER_QUOTE_ENDS={(10,22),(14,22),(26,14),(28,28),(31,40),(33,33),(35,16),(37,24),(41,26)}
+
+def quote_closers(active):
+    return ''.join('’' if opening=='‘' else '”' for opening in reversed(active))
+
+def append_quote_closers(text,closers):
+    """Put generated closing quotes before trailing footnote references."""
+    marker=re.search(r'((?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])+\s*)$',text)
+    if marker:return text[:marker.start()]+closers+text[marker.start():]
+    return text+closers
+
+def job_quote_state_before(db,before):
+    """Recover Job's open speech quote state from earlier completed units."""
+    rows=db.execute('''SELECT MAX(id),start_verse,end_verse FROM translations
+        WHERE book='Job' AND status='complete' GROUP BY start_verse,end_verse''').fetchall()
+    rows=sorted((row for row in rows if verse(row[2])<before),key=lambda row:verse(row[1]))
+    active=[]
+    for translation_id,_,_ in rows:
+        spans=db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
+            WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
+        was_speaking=bool(active) or bool(spans and JOB_SPEAKER_INTRO_RE.match(spans[0][2] or ''))
+        _,active=repeat_open_quotes_at_verse_breaks(spans,active,job_mode=True)
+        if (was_speaking and not active and spans
+                and verse(spans[-1][1]) not in JOB_OUTER_QUOTE_ENDS
+                and job_unit_continues_speech(db,translation_id)):
+            if spans and (spans[-1][2] or '').rstrip().endswith('”'):
+                active=['“']
+    return active
+
+def job_spans_after(db,after):
+    rows=db.execute('''SELECT MAX(id),start_verse,end_verse FROM translations
+        WHERE book='Job' AND status='complete' GROUP BY start_verse,end_verse''').fetchall()
+    following=[]
+    for translation_id,_,_ in rows:
+        for span in db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
+                WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall():
+            if verse(span[0])>after:following.append(span)
+    return sorted(following,key=lambda span:(verse(span[0]),verse(span[1])))
+
+def job_unit_continues_speech(db,translation_id):
+    row=db.execute('SELECT end_verse FROM translations WHERE id=?',(translation_id,)).fetchone()
+    if not row:return False
+    following=job_spans_after(db,verse(row[0]))
+    if not following:return False
+    text=following[0][2] or ''
+    return not JOB_SPEAKER_INTRO_RE.match(text)
+
+def continue_job_speech_at_chunk_end(db,translation_id,spans,active,was_speaking):
+    if active or not was_speaking or not job_unit_continues_speech(db,translation_id) or not spans:
+        return active
+    if verse(spans[-1][1]) in JOB_OUTER_QUOTE_ENDS:return active
+    text=spans[-1][2] or '';trimmed=text.rstrip()
+    if not trimmed.endswith('”'):return active
+    spans[-1][2]=trimmed[:-1]+text[len(trimmed):]
+    return ['“']
+
+def job_quote_ends_at_speaker_change(db,after,active):
+    """Whether Job's currently open speech ends at a later speaker cue."""
+    if not active:return False
+    following=job_spans_after(db,after)
+    return bool(following and JOB_SPEAKER_INTRO_RE.match(following[0][2] or ''))
+
+def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False):
     """Repeat active curly quotation marks when verse spans force a new line."""
     active=list(active or [])
     rendered=[]
     for original in spans:
         span=list(original);text=span[2] or ''
+        previous_span_introduces_quote=bool(
+            job_mode and active and rendered and rendered[-1][2].rstrip().endswith(':'))
+        if job_mode and active and JOB_SPEAKER_INTRO_RE.match(text):
+            closers=quote_closers(active)
+            if rendered:
+                rendered[-1][2]=append_quote_closers(rendered[-1][2].rstrip(),closers)
+            active=[]
         whitespace_len=len(text)-len(text.lstrip())
         leading=text[whitespace_len:]
         opening_run=''
@@ -485,7 +761,7 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None):
             if char not in '“‘':break
             opening_run+=char
         skip=0
-        if active:
+        if active and not (job_mode and previous_span_introduces_quote and opening_run):
             best=None
             for start in range(len(active)):
                 length=0
@@ -505,19 +781,32 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None):
                 text=text[:whitespace_len]+repeat+text[whitespace_len:]
                 skip=len(repeat)
         i=whitespace_len+skip
-        paragraph_start=0
         while i<len(text):
+            speech_end=JOB_SPEECH_END_RE.match(text,i) if job_mode and active else None
+            if speech_end:
+                closers=quote_closers(active)
+                prefix=text[:i].rstrip()
+                separator=text[len(prefix):i]
+                text=prefix+closers+separator+text[i:]
+                active=[]
+                i=len(prefix)+len(closers)+len(separator)
             if text.startswith('\n\n',i):
-                paragraph_start=i+2;i+=2;continue
+                i+=2;continue
             char=text[i]
-            paragraph_prefix=text[paragraph_start:i]
-            repeated_paragraph_open=(char in '“‘' and not paragraph_prefix.strip()
-                                     and char in active)
-            if char=='“' and not repeated_paragraph_open:active.append('“')
-            elif char=='‘' and not repeated_paragraph_open:active.append('‘')
+            paragraph_start=text[text.rfind('\n\n',0,i)+2:i].strip()==''
+            repeated_active_open=(char in '“‘' and char in active and paragraph_start)
+            nested_intro=(JOB_NESTED_SPEECH_INTRO_RE.search(text[:i]) is not None
+                          or previous_span_introduces_quote)
+            if char=='“' and active and active[-1]=='“' and (not paragraph_start or nested_intro):
+                text=text[:i]+'‘'+text[i+1:]
+                active.append('‘')
+            elif char=='“' and not repeated_active_open:active.append('“')
+            elif char=='‘' and not repeated_active_open:active.append('‘')
             elif char=='”':
-                opening=next((j for j in range(len(active)-1,-1,-1) if active[j]=='“'),None)
-                if opening is not None:del active[opening:]
+                if active:
+                    closing='’' if active[-1]=='‘' else '”'
+                    if char!=closing:text=text[:i]+closing+text[i+1:]
+                    active.pop()
             elif char=='’' and '‘' in active:
                 before=text[i-1] if i else ''
                 after=text[i+1] if i+1<len(text) else ''
@@ -529,6 +818,9 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None):
                     opening=max(j for j,value in enumerate(active) if value=='‘')
                     del active[opening:]
             i+=1
+        if job_mode and verse(span[1]) in JOB_OUTER_QUOTE_ENDS and active:
+            text=append_quote_closers(text,quote_closers(active))
+            active=[]
         span[2]=text;rendered.append(span)
     return rendered,active
 
@@ -636,10 +928,103 @@ def place_note_marker(spans,start,end,term,ordinal,fallback_start=0):
                 next((i for i in candidates if i>=fallback_start),candidates[0] if candidates else 0))
     spans[target][2]=add_note_marker(spans[target][2],term,ordinal)
 
-def prepare_note_markers(spans,notes,preamble='',preamble_address=None):
+def raw_verse_segments(raw):
+    """Extract marked verse text from raw translation, stopping before notes."""
+    lines=(raw or '').splitlines(keepends=True);body_end=len(lines)
+    for index,line in enumerate(lines):
+        if (re.match(r'^\s*\*\*Notes\*\*\s*$',line,re.I)
+                or re.match(r'^\s*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])\s+',line)
+                or re.match(r'^\s*\*(?!\*)\S',line)):
+            body_end=index;break
+    body=''.join(lines[:body_end])
+    marker=re.compile(r'\*\*(?:(\d+):)?(\d+)(?:\s*[–—-]\s*(?:(\d+):)?(\d+))?\*\*')
+    found=list(marker.finditer(body));segments=[];current_chapter=None
+    for index,match in enumerate(found):
+        chapter=int(match.group(1)) if match.group(1) else current_chapter
+        if chapter is None:continue
+        first=int(match.group(2));end_chapter=int(match.group(3)) if match.group(3) else chapter
+        last=int(match.group(4)) if match.group(4) else first
+        stop=found[index+1].start() if index+1<len(found) else len(body)
+        segments.append(((chapter,first),(end_chapter,last),body[match.end():stop]))
+        current_chapter=end_chapter
+    return segments
+
+def restore_raw_note_markers(raw,spans,notes):
+    """Restore bare numbered note references omitted by the verse indexer."""
+    if not raw or not spans or not notes:return
+    raw_segments=raw_verse_segments(raw)
+    if not raw_segments:return
+    for note in notes:
+        if note_has_association_term(note['term']):continue
+        source_ordinals=set(note.get('ordinals',[note['ordinal']]))
+        for raw_start,raw_end,raw_text in raw_segments:
+            if not any(verse(anchor_start)<=raw_end and verse(anchor_end)>=raw_start
+                       for anchor_start,anchor_end in note['anchors']):continue
+            for match in INLINE.finditer(raw_text):
+                if match.group(8) is not None:
+                    source_number=int(match.group(8).translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
+                elif match.group(9) is not None:source_number=int(match.group(9))
+                elif match.group(10) is not None:source_number=int(match.group(10))
+                elif match.group(11) is not None:source_number=ord(match.group(11).lower())-ord('a')+1
+                else:continue
+                if source_number not in source_ordinals:continue
+                first_text=raw_text[:match.start()]
+                source_visible,_=emphasis_text_map(first_text)
+                if not source_visible:continue
+                relevant=[span for span in spans
+                          if verse(span[0])<=raw_end and verse(span[1])>=raw_start]
+                if not relevant:continue
+                already_present=False
+                for span in relevant:
+                    for indexed_marker in INLINE.finditer(span[2]):
+                        if indexed_marker.group(8) is not None:
+                            indexed_number=int(indexed_marker.group(8).translate(
+                                str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
+                        elif indexed_marker.group(9) is not None:indexed_number=int(indexed_marker.group(9))
+                        elif indexed_marker.group(10) is not None:indexed_number=int(indexed_marker.group(10))
+                        elif indexed_marker.group(11) is not None:
+                            indexed_number=ord(indexed_marker.group(11).lower())-ord('a')+1
+                        else:continue
+                        if indexed_number==source_number:
+                            already_present=True;break
+                    if already_present:break
+                if already_present:continue
+                pieces=[];ranges=[];cursor=0
+                for span in relevant:
+                    if pieces and pieces[-1] and span[2] and not pieces[-1][-1].isspace() and not span[2][0].isspace():
+                        pieces.append(' ');cursor+=1
+                    begin=cursor;pieces.append(span[2]);cursor+=len(span[2])
+                    ranges.append((begin,cursor,span))
+                combined=''.join(pieces);visible,offsets=emphasis_text_map(combined)
+                position=visible.find(source_visible)
+                if position<0:
+                    # A raw verse range may contain several indexed verses whose
+                    # wording differs slightly. Match the longest exact suffix
+                    # before the marker so a marker at the end of a later verse
+                    # is still restored at its local position.
+                    source_words=list(re.finditer(r"\S+",source_visible))
+                    for word_index in range(max(0,len(source_words)-36),len(source_words)):
+                        suffix_start=source_words[word_index].start()
+                        candidate=source_visible[suffix_start:]
+                        found=visible.rfind(candidate)
+                        if found>=0:
+                            position=found
+                            source_visible=candidate
+                            break
+                if position<0 or position+len(source_visible)>len(offsets):continue
+                original_offset=offsets[position+len(source_visible)-1]+1
+                destination=next(((span,original_offset-begin) for begin,end,span in ranges
+                                  if begin<=original_offset<=end),None)
+                if destination:
+                    span,local_offset=destination;token=f'\ue000{source_number}\ue001'
+                    if token not in span[2]:span[2]=span[2][:local_offset]+token+span[2][local_offset:]
+                    break
+
+def prepare_note_markers(spans,notes,preamble='',preamble_address=None,raw=None):
     """Insert missing note references and return each note's first text position."""
     display_spans=[list(s) for s in spans]
     display_preamble=[preamble_address,preamble_address,preamble] if preamble and preamble_address else None
+    restore_raw_note_markers(raw,display_spans,notes)
     searchable=([display_preamble] if display_preamble else [])+display_spans
     ordinal_groups={ordinal:n['ordinal'] for n in notes for ordinal in n['ordinals']}
     letter_ordinals={letter:n['ordinal'] for n in notes if (letter:=note_letter(n['term']))}
@@ -803,7 +1188,8 @@ def split_spans_by_raw_verses(raw,spans):
         # itself begins with quoted speech. Restore it from the matching raw
         # verse marker when the indexed words otherwise match the raw prefix.
         raw_opening=next((text for first,last,text in raw_verses
-                          if first==start_ref and last>=start_ref
+                          if (first[0] or start_ref[0],first[1])==start_ref
+                          and (last[0] or first[0] or start_ref[0],last[1])>=start_ref
                           and re.match(r'^\s*([“‘])',text)),None)
         if raw_opening and not re.match(r'^\s*[“‘]',span_text):
             opening=re.match(r'^\s*([“‘])',raw_opening)
@@ -817,6 +1203,8 @@ def split_spans_by_raw_verses(raw,spans):
             last=(raw_end[0] or first[0],raw_end[1])
             if start_ref<=first<=last<=end_ref:candidates.append((first,last,text))
         if len(candidates)<2:
+            if len(candidates)==1:
+                span_text=restore_raw_paragraph_breaks(span_text,candidates[0][2])
             split.append((span_start,span_end,span_text));continue
         visible,offsets=emphasis_text_map(span_text)
         chunks=[];cursor=0;matched=[]
@@ -835,10 +1223,32 @@ def split_spans_by_raw_verses(raw,spans):
             char_end=offsets[plain_end] if plain_end<len(offsets) else len(span_text)
             if index and char_start>chunks[-1][3]:
                 previous=chunks[-1];chunks[-1]=(previous[0],previous[1],previous[2]+span_text[previous[3]:char_start],char_start)
-            chunks.append((first,last,span_text[char_start:char_end],char_end))
+            chunk_text=restore_raw_paragraph_breaks(
+                span_text[char_start:char_end],candidates[index][2])
+            chunks.append((first,last,chunk_text,char_end))
         split.extend((f'{first[0]}:{first[1]}',f'{last[0]}:{last[1]}',text.strip())
                      for first,last,text,_ in chunks)
     return split
+
+def restore_raw_paragraph_breaks(indexed_text,raw_text):
+    """Carry blank-line paragraph boundaries from raw text into indexed spans."""
+    visible,offsets=emphasis_text_map(indexed_text)
+    raw_visible,raw_offsets=emphasis_text_map(raw_text)
+    if visible!=raw_visible:return indexed_text
+    positions=[]
+    for paragraph in re.finditer(r'\r?\n[ \t]*\r?\n+',raw_text):
+        raw_position=next((j for j,offset in enumerate(raw_offsets)
+                           if paragraph.start()<=offset<paragraph.end()),None)
+        if raw_position is not None and raw_position<len(offsets):
+            positions.append(offsets[raw_position])
+    text=indexed_text
+    for position in sorted(set(positions),reverse=True):
+        start=position
+        while start>0 and text[start-1].isspace():start-=1
+        end=position
+        while end<len(text) and text[end].isspace():end+=1
+        text=text[:start]+'\n\n'+text[end:]
+    return text
 
 def coalesce_display_spans(spans):
     """Render adjacent chronologically ordered spans with shared verses as one."""
@@ -894,6 +1304,95 @@ def resolve_translation_range(book,chapter,start_verse,end,chapter_verses):
         else:raise ValueError(f'{book} has no verse {end[0]}:{end[1]}.')
     if end<start:raise ValueError('The passage end must not come before its start.')
     return start,end
+
+READER_CONTENT_GROUPS=(
+    ('Torah',('Gen','Exod','Lev','Num','Deut')),
+    ('Prophets',('Josh','Judg','1Sam','2Sam','1Kgs','2Kgs','Isa','Jer','Ezek','Hos','Joel',
+                'Amos','Obad','Jonah','Mic','Nah','Hab','Zeph','Hag','Zech','Mal')),
+    ('Writings',('Ruth','1Chr','2Chr','Ezra','Neh','Esth','Job','Ps','Prov','Eccl','Song','Lam','Dan')),
+    ('New Testament Documents and Letters',tuple(segmenter.NT)),
+)
+
+def reader_contents_markup(db):
+    """Return a reader Contents button and dialog for fully translated books."""
+    completed={row[0] for row in db.execute('''SELECT b.book FROM app_books b
+        WHERE EXISTS (SELECT 1 FROM app_units u WHERE u.book=b.book)
+          AND NOT EXISTS (SELECT 1 FROM app_units u WHERE u.book=b.book AND NOT EXISTS (
+            SELECT 1 FROM translations t WHERE t.book=u.book AND t.start_verse=u.start
+              AND t.end_verse=u.end AND t.status='complete'))''')}
+    groups=[]
+    for heading,books in READER_CONTENT_GROUPS:
+        items=''.join(
+            f'<li><a href="/reader?book={urllib.parse.quote(book)}&chapter=1">'
+            f'{html.escape(BOOK_FULL_NAMES.get(book,book))}</a></li>'
+            for book in books if book in completed)
+        if items:
+            groups.append(f'<section><h3>{html.escape(heading)}</h3><ul>{items}</ul></section>')
+    button='<span class="reader-control-spacer" aria-hidden="true"></span><button class="contents-button" id="reader-contents-open" type="button" aria-haspopup="dialog" aria-controls="reader-contents-dialog">Contents</button>'
+    dialog=f'''<dialog id="reader-contents-dialog" class="contents-dialog" aria-labelledby="reader-contents-title">
+<header class="contents-heading"><h2 id="reader-contents-title">Contents</h2><button type="button" class="contents-close" aria-label="Close contents">Close</button></header>
+<div class="contents-groups">{''.join(groups)}</div></dialog>'''
+    return button,dialog
+
+def reader_note_ui(book,chapter):
+    """Client-side personal notes anchored to displayed verse spans."""
+    markup='''<dialog id="reader-note-dialog" class="reader-note-dialog" aria-labelledby="reader-note-title">
+<header class="reader-note-heading"><h2 id="reader-note-title">Personal note</h2><button type="button" class="reader-note-close" aria-label="Close note">Close</button></header>
+<p id="reader-note-display" class="reader-note-display" hidden></p>
+<textarea id="reader-note-input" aria-label="Note text" placeholder="Write a note about this verse span"></textarea>
+<div class="reader-note-actions"><button type="button" id="reader-note-save">Save note</button><button type="button" id="reader-note-edit" hidden>Edit</button><button type="button" id="reader-note-delete" hidden>Delete</button></div>
+</dialog>'''
+    script=r'''(()=>{
+ const book=__BOOK__,storageKey='scripture-reader-span-notes-v1';
+ try{localStorage.removeItem('scripture-reader-notes-v1');}catch(_){}
+ const dialog=document.getElementById('reader-note-dialog'),title=document.getElementById('reader-note-title');
+ const display=document.getElementById('reader-note-display'),input=document.getElementById('reader-note-input');
+ const saveButton=document.getElementById('reader-note-save'),editButton=document.getElementById('reader-note-edit');
+ const deleteButton=document.getElementById('reader-note-delete');
+ let editingKey=null,mode='new';
+ function readNotes(){try{const value=JSON.parse(localStorage.getItem(storageKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}catch(_){return {};}}
+ function writeNotes(notes){try{localStorage.setItem(storageKey,JSON.stringify(notes));return true;}catch(_){return false;}}
+ function spanKey(row){return `${book}|${row.dataset.verse}-${row.dataset.endVerse||row.dataset.verse}`;}
+ function spanLabel(row){const first=row.dataset.verse,last=row.dataset.endVerse||first;return first===last?first:`${first}–${last}`;}
+ function showDialog(){if(!dialog.open)dialog.showModal();}
+ function openSpanNote(row){
+   editingKey=spanKey(row);const body=readNotes()[editingKey]||'';
+   title.textContent=`Personal note · ${spanLabel(row)}`;
+   if(body){mode='view';display.textContent=body;display.hidden=false;input.value=body;input.hidden=true;saveButton.hidden=true;editButton.hidden=false;deleteButton.hidden=false;}
+   else{mode='new';display.textContent='';display.hidden=true;input.value='';input.hidden=false;saveButton.hidden=false;saveButton.textContent='Save note';editButton.hidden=true;deleteButton.hidden=true;}
+   showDialog();if(!body)input.focus();
+ }
+ function renderMarkers(){
+   document.querySelectorAll('.reader-note-mark').forEach(mark=>mark.remove());
+   const notes=readNotes();
+   for(const row of document.querySelectorAll('.verse-row[data-verse]')){
+     const reference=row.querySelector('.verse-ref');if(!reference)continue;
+     reference.setAttribute('role','button');reference.setAttribute('tabindex','0');
+     reference.setAttribute('aria-label',`Add or view personal note for ${spanLabel(row)}`);
+     reference.title='Add or view personal note';
+     reference.onclick=()=>openSpanNote(row);
+     reference.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openSpanNote(row);}};
+     if(!notes[spanKey(row)])continue;
+     const marker=document.createElement('button');marker.type='button';marker.className='reader-note-mark';marker.textContent='✎';marker.title=`Open personal note for ${spanLabel(row)}`;marker.setAttribute('aria-label',`Open personal note for ${spanLabel(row)}`);
+     marker.addEventListener('click',()=>openSpanNote(row));reference.insertAdjacentElement('afterend',marker);
+   }
+ }
+ dialog.querySelector('.reader-note-close').addEventListener('click',()=>dialog.close());
+ editButton.addEventListener('click',()=>{mode='edit';display.hidden=true;input.hidden=false;input.focus();saveButton.hidden=false;saveButton.textContent='Save changes';editButton.hidden=true;});
+ saveButton.addEventListener('click',()=>{
+   const body=input.value.trim();if(!body){input.focus();return;}
+   const notes=readNotes();notes[editingKey]=body;
+   if(!writeNotes(notes)){display.textContent='Could not save this note in local browser storage.';display.hidden=false;input.hidden=true;saveButton.hidden=true;return;}
+   dialog.close();renderMarkers();
+ });
+ deleteButton.addEventListener('click',()=>{
+   if(!editingKey)return;const notes=readNotes();delete notes[editingKey];
+   if(!writeNotes(notes)){display.textContent='Could not update local browser storage.';return;}
+   dialog.close();renderMarkers();
+ });
+ renderMarkers();
+})();'''.replace('__BOOK__',json.dumps(book))
+    return markup,script
 
 def next_unfinished_unit(db,book):
     return db.execute('''SELECT u.unit,u.start,u.end,u.verses,u.words,u.boundary_type,
@@ -984,6 +1483,57 @@ def indexing_markup(db,translation_id):
            f'{response_body}<h4>Verse spans</h4>{span_html}<h4>Notes</h4>{note_html}</section>')
     return button,panel
 
+def footnote_validation_markup(db,translation_id,raw):
+    """Compare raw, indexed, and renderer-ready numbered footnote references."""
+    panel_id=f'footnote-validation-{translation_id}'
+    rows=db.execute('''SELECT ordinal,start_verse,end_verse,translated_text FROM spans
+        WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
+    note_rows=db.execute('''SELECT ordinal,start_verse,end_verse,term,note FROM notes
+        WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
+    notes=group_anchored_notes(note_rows)
+    def counts(texts):
+        found={}
+        for text in texts:
+            for match in INLINE.finditer(text or ''):
+                number=(int(match.group(8).translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789'))) if match.group(8) is not None
+                        else int(match.group(9)) if match.group(9) is not None
+                        else int(match.group(10)) if match.group(10) is not None else None)
+                if number is not None:found[number]=found.get(number,0)+1
+        return found
+    raw_counts=counts(segment[2] for segment in raw_verse_segments(raw))
+    indexed_spans=[(start,end,text) for _,start,end,text in rows]
+    index_counts=counts(text for _,_,text in indexed_spans)
+    display_spans=split_spans_by_raw_verses(raw,indexed_spans)
+    restore_note_emphasis(raw,notes)
+    display_spans,_,_=prepare_note_markers(display_spans,notes,raw=raw)
+    rendered_counts=counts(text for _,_,text in display_spans)
+    note_numbers={ordinal for note in notes for ordinal in note['ordinals']}
+    all_numbers=sorted(set(raw_counts)|set(index_counts)|set(rendered_counts)|note_numbers)
+    table_rows=[]
+    for number in all_numbers:
+        raw_count=raw_counts.get(number,0);index_count=index_counts.get(number,0)
+        rendered_count=rendered_counts.get(number,0)
+        if number not in note_numbers:result='Reference has no indexed note'
+        elif rendered_count==0:result='No rendered text reference'
+        elif raw_count and index_count>raw_count:result='Duplicate indexed reference(s)'
+        elif rendered_count>(raw_count or index_count or 1):result='Duplicate rendered reference(s)'
+        elif raw_count>index_count and rendered_count>=raw_count:
+            result=f'Renderer restored {raw_count-index_count} reference(s) omitted by indexing'
+        elif raw_count==0:result='Reference placed from note association'
+        else:result='References linked'
+        table_rows.append(f'<tr><th scope="row">{number}</th><td>{raw_count}</td><td>{index_count}</td>'
+                          f'<td>{rendered_count}</td><td>{html.escape(result)}</td></tr>')
+    if table_rows:
+        content=('<p>Counts compare raw response markers, stored indexed markers, and markers after reader rendering.</p>'
+                 '<div class="validation-table-wrap"><table class="validation-table"><thead><tr><th>Note</th>'
+                 '<th>Raw</th><th>Indexed</th><th>Rendered</th><th>Result</th></tr></thead><tbody>'
+                 +''.join(table_rows)+'</tbody></table></div>')
+    else:content='<p>No numbered footnote references or indexed notes were found.</p>'
+    button=(f'<button type="button" class="validation-toggle" aria-expanded="false" '
+            f'aria-controls="{panel_id}">Validate footnotes</button>')
+    panel=f'<section class="validation-panel" id="{panel_id}" hidden><h3>Footnote validation</h3>{content}</section>'
+    return button,panel
+
 def page(book='Gen',ref='',message=''):
     esc=html.escape
     profile=ChatGPTPlan(PROFILE).profile
@@ -992,8 +1542,8 @@ def page(book='Gen',ref='',message=''):
     content=f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scripture Translation</title><style>
 body{{font:17px/1.55 system-ui,sans-serif;max-width:850px;margin:36px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
-h1{{color:#294737}}form,.card{{background:white;border:1px solid #dddccf;border-radius:14px;padding:18px;margin:16px 0}}.chunk-header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.chunk-header h2{{margin:0}}.chunk-actions{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}.chunk-action{{padding:0;margin:0;border:0;background:transparent;flex:0 0 auto}}.chunk-action button,.raw-toggle,.index-toggle{{font-size:.8em;padding:6px 10px}}.raw-panel h3,.index-panel h3{{font-size:1em;margin:.8em 0 .35em}}.raw-panel[hidden],.index-panel[hidden]{{display:none}}.index-panel{{margin-top:12px;padding:12px;background:#f7f6f0;border-radius:8px}}.index-panel h4{{font-size:.9em;margin:.8em 0 .25em}}.index-panel ol{{margin:.2em 0;padding-left:24px}}.indexing-data{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2em 0 .5em;font: .82em/1.4 ui-monospace,monospace}}
-label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}
+h1{{color:#294737}}form,.card{{background:white;border:1px solid #dddccf;border-radius:14px;padding:18px;margin:16px 0}}.chunk-header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.chunk-header h2{{margin:0}}.chunk-actions{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}.chunk-action{{padding:0;margin:0;border:0;background:transparent;flex:0 0 auto}}.chunk-action button,.raw-toggle,.index-toggle,.validation-toggle{{font-size:.8em;padding:6px 10px}}.raw-panel h3,.index-panel h3,.validation-panel h3{{font-size:1em;margin:.8em 0 .35em}}.raw-panel[hidden],.index-panel[hidden],.validation-panel[hidden]{{display:none}}.index-panel,.validation-panel{{margin-top:12px;padding:12px;background:#f7f6f0;border-radius:8px}}.index-panel h4{{font-size:.9em;margin:.8em 0 .25em}}.index-panel ol{{margin:.2em 0;padding-left:24px}}.indexing-data{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2em 0 .5em;font: .82em/1.4 ui-monospace,monospace}}.validation-panel>p{{margin:.2em 0 .6em;font-size:.86em;color:#555}}.validation-table-wrap{{overflow-x:auto}}.validation-table{{border-collapse:collapse;width:100%;font-size:.84em}}.validation-table th,.validation-table td{{padding:5px 8px;border-bottom:1px solid #dddccf;text-align:left;vertical-align:top}}.validation-table th:nth-child(2),.validation-table th:nth-child(3),.validation-table th:nth-child(4),.validation-table td:nth-child(2),.validation-table td:nth-child(3),.validation-table td:nth-child(4){{text-align:center;width:1%}}
+label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}.results-tabs{{display:flex;gap:8px;margin:14px 0 0}}.results-tabs button{{border-radius:9px 9px 0 0;background:#e5e7df;color:#294737}}.results-tabs button[aria-pressed="true"]{{background:#294737;color:white}}.validation-mode .card> :not(header):not(.validation-panel){{display:none}}.validation-mode .chunk-actions{{display:none}}.validation-mode .validation-panel{{display:block}}
 button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
 .raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}.unit-heading{{margin:0 0 .55em;padding:0 0 .35em;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 .35em}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}
 </style><h1>Scripture Translation</h1><p class="muted">Sign in with ChatGPT to use your plan. Complete original-language translation units are kept intact.</p>
@@ -1001,9 +1551,20 @@ button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-s
 <form id="translation-form" method="post" action="/translation">{auth}
 <label>Passage reference <input name="ref" value="{esc(ref)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1 · Jn next" required></label>
 <button name="action" value="translate">Get Translations</button></form>
+<nav class="results-tabs" aria-label="Translation results views"><button type="button" id="translations-tab" aria-pressed="true">Translations</button><button type="button" id="validation-tab" aria-pressed="false">Footnote validation</button></nav>
 <div id="translation-results" aria-live="polite">{message}</div>
 <script>
 const results=document.getElementById('translation-results');
+const translationsTab=document.getElementById('translations-tab');
+const validationTab=document.getElementById('validation-tab');
+function setResultsView(validation){{
+  results.classList.toggle('validation-mode',validation);
+  translationsTab.setAttribute('aria-pressed',String(!validation));
+  validationTab.setAttribute('aria-pressed',String(validation));
+  results.querySelectorAll('.validation-panel').forEach(panel=>{{panel.hidden=!validation;}});
+}}
+translationsTab.addEventListener('click',()=>setResultsView(false));
+validationTab.addEventListener('click',()=>setResultsView(true));
 function showWaiting(button){{
   if(button){{button.textContent='Waiting for results...';button.disabled=true;}}
   results.querySelectorAll('.waiting-status').forEach(status=>status.remove());
@@ -1031,6 +1592,13 @@ document.querySelectorAll('.index-toggle').forEach(button=>button.addEventListen
   panel.hidden=!open;
   button.setAttribute('aria-expanded',String(open));
   button.textContent=open?'Hide indexing info':'Show indexing info';
+}}));
+document.querySelectorAll('.validation-toggle').forEach(button=>button.addEventListener('click',()=>{{
+  const panel=document.getElementById(button.getAttribute('aria-controls'));
+  const open=panel.hidden;
+  panel.hidden=!open;
+  button.setAttribute('aria-expanded',String(open));
+  button.textContent=open?'Hide validation':'Validate footnotes';
 }}));
 </script>'''
     return content
@@ -1070,16 +1638,34 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
                           for n in selected]
     prepared_units=[];marker_positions={}
     for unit_index,(tid,spans,selected_notes,preamble,unit_start) in enumerate(chapter_units):
-        display_spans,positions,display_preamble=prepare_note_markers(spans,selected_notes,preamble,unit_start)
+        display_spans,positions,display_preamble=prepare_note_markers(
+            spans,selected_notes,preamble,unit_start,raw=raw)
         for n in selected_notes:
             position=positions[n['ordinal']]
             marker_positions[(tid,n['ordinal'])]=(position[0],unit_index,position[1],position[2])
         prepared_units.append((tid,spans,selected_notes,display_spans,display_preamble,unit_start))
-    quote_state=[];quote_ready=[]
+    quote_state=(job_quote_state_before(db,min(verse(unit[5]) for unit in prepared_units))
+                 if book=='Job' and prepared_units else [])
+    quote_ready=[]
     for tid,spans,selected_notes,display_spans,display_preamble,unit_start in prepared_units:
-        display_spans,quote_state=repeat_open_quotes_at_verse_breaks(display_spans,quote_state)
+        was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
+        display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
+            display_spans,quote_state,job_mode=book=='Job')
+        if book=='Job':
+            quote_state=continue_job_speech_at_chunk_end(db,tid,display_spans,quote_state,was_speaking)
         quote_ready.append((tid,spans,selected_notes,display_spans,display_preamble,unit_start))
     prepared_units=quote_ready
+    if book=='Job' and quote_state:
+        chapter_end=max((verse(end) for unit in prepared_units for start,end,_ in unit[3]
+                         if verse(start)[0]<=chapter and verse(start)<=hi),default=None)
+        if chapter_end and job_quote_ends_at_speaker_change(db,chapter_end,quote_state):
+            for unit in reversed(prepared_units):
+                target=next((span for span in reversed(unit[3])
+                             if verse(span[0])[0]<=chapter and verse(span[0])<=hi),None)
+                if target:
+                    target[2]=append_quote_closers(target[2].rstrip(),quote_closers(quote_state))
+                    break
+            quote_state=[]
     chapter_notes=sorted(chapter_note_records,key=lambda item:marker_positions.get(
         (item[2],item[3]['ordinal']),(item[0],item[1],10**9,item[3]['ordinal'])))
     display_numbers={}
@@ -1135,6 +1721,8 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     reference_value=reference_value or f'{book} {chapter}'
     book_title=BOOK_FULL_NAMES.get(book,book)
     translation_link='<a href="/translation">Translation service</a>' if show_translation_link else ''
+    contents_button,contents_dialog=reader_contents_markup(db)
+    personal_notes_markup,personal_notes_script=reader_note_ui(book,chapter)
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(book_title)} {chapter} · Reader</title><style>
 body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 18px;height:calc(100vh - 48px);height:calc(100dvh - 48px);display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
@@ -1143,22 +1731,37 @@ form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding
 button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.reader-header h1{{font-size:2em;line-height:1.15;margin:0}}.reader-header>a{{font-size:.86em;white-space:nowrap}}
 .reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
 .reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.84em;white-space:nowrap;text-decoration:none}}.reader-navigation .nav-placeholder{{opacity:.38;cursor:default}}
-.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
+.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}.reader-control-spacer{{flex:0 0 12px}}
 .reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}
+.reader-navigation .contents-button{{background:#fff;color:#294737;margin-left:2px}}.contents-dialog{{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}
+.contents-dialog::backdrop{{background:#17231dcc}}.contents-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.contents-heading h2{{margin:0;color:#294737}}
+.contents-heading .contents-close{{background:#f7f6f0;color:#294737}}.contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}
+.contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px}}
+.contents-groups a{{color:#294737;text-decoration:none}}.contents-groups a:hover{{text-decoration:underline}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
-.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em}}
+.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em;cursor:pointer;border-radius:2px}}.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{{background:#e7eee6;outline:2px solid #91a988;outline-offset:2px}}
 .psalm-stanza{{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}}.psalm-stanza span[lang="he"]{{font-size:1.3em;font-weight:700}}
 .reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote p{{margin:.2em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}
-@media (orientation:portrait){{body{{font-size:17px;margin:12px auto;height:calc(100vh - 24px);height:calc(100dvh - 24px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.8fr);gap:10px}}}}
+.verse-row,.unit-heading,.footnote{{user-select:text;-webkit-user-select:text}}
+.reader-note-mark{{display:inline-block;vertical-align:super;position:relative;z-index:1;border:0;border-radius:4px;padding:0 2px;margin:0 1px;background:#f1e5c7;color:#76520e;font-size:.72em;line-height:1.2;cursor:pointer}}
+.reader-note-dialog{{position:fixed;inset: max(18px,env(safe-area-inset-top,0px)) 0 auto;margin:0 auto;width:min(560px,calc(100vw - 32px));max-height:48dvh;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:16px;background:#fff;color:#242820;box-shadow:0 18px 60px #0005}}
+.reader-note-dialog::backdrop{{background:#17231d88}}.reader-note-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.reader-note-heading h2{{font-size:1.15em;margin:0;color:#294737}}.reader-note-close{{background:#f7f6f0;color:#294737;padding:5px 9px}}
+.reader-note-dialog textarea{{display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:25dvh;margin:12px 0;resize:vertical;font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#242820}}
+.reader-note-display{{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}}.reader-note-actions{{display:flex;gap:8px;flex-wrap:wrap}}.reader-note-actions button{{padding:6px 10px;font-size:.86em}}.reader-note-actions #reader-note-delete{{background:#7b3d36}}
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.contents-groups ul{{grid-template-columns:repeat(2,minmax(0,1fr))}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
 </style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1>{translation_link}</header>
-<form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{nxt}</form>
+<form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button>{contents_button}</div>{nxt}</form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text">{''.join(item[1] for item in segments) or '<p>No translation is available yet.</p>'}</section>
-<aside class="panel reader-notes" aria-label="Notes">{''.join(notes) or '<p>No notes for this chapter.</p>'}</aside></main>
+<aside class="panel reader-notes" aria-label="Notes">{''.join(notes) or '<p>No notes for this chapter.</p>'}</aside></main>{contents_dialog}
 <script>
 (()=>{{
  const reading=document.querySelector('[aria-label="Chapter text"]');
  const referenceInput=document.querySelector('.reader-reference-entry input');
  referenceInput.addEventListener('focus',()=>referenceInput.select());
+ const contentsDialog=document.getElementById('reader-contents-dialog');
+ document.getElementById('reader-contents-open').addEventListener('click',()=>contentsDialog.showModal());
+ contentsDialog.querySelector('.contents-close').addEventListener('click',()=>contentsDialog.close());
+ contentsDialog.addEventListener('click',event=>{{if(event.target===contentsDialog)contentsDialog.close();}});
  const notePane=document.querySelector('.reader-notes');
  const verses=[...reading.querySelectorAll('.verse-row[data-verse]')];
  const noteList=[...notePane.querySelectorAll('.footnote[data-verse]')];
@@ -1178,13 +1781,40 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
  if(initialVerse!==null){{const row=verses.find(item=>{{const [c,v]=item.dataset.verse.split(':').map(Number);const [ec,ev]=(item.dataset.endVerse||item.dataset.verse).split(':').map(Number);return (c<{chapter}||(c==={chapter}&&v<=initialVerse))&&(ec>{chapter}||(ec==={chapter}&&ev>=initialVerse));}});if(row)reading.scrollTop+=row.getBoundingClientRect().top-(reading.getBoundingClientRect().top+reading.clientTop);}}
  syncNotes();
 }})();
-</script>'''
+</script>{personal_notes_markup}<script>{personal_notes_script}</script>'''
+
+def reader_error_page(book,chapter,reference_value,message):
+    """Keep the reader layout intact and show a lookup error in its text pane."""
+    safe_reference=html.escape(reference_value or '',quote=True)
+    safe_message=html.escape(str(message))
+    book_title=BOOK_FULL_NAMES.get(book,book)
+    contents_button,contents_dialog=reader_contents_markup(db_open())
+    return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(book_title)} {chapter} · Reader</title><style>
+body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 18px;height:calc(100vh - 48px);height:calc(100dvh - 48px);display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
+h1{{color:#294737}}.bar,.nav{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}
+form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}}input,button{{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}}
+button{{background:#294737;color:white;cursor:pointer}}.reader-header{{flex:0 0 auto;gap:8px}}.reader-header h1{{font-size:2em;line-height:1.15;margin:0}}.reader-header>a{{font-size:.86em;white-space:nowrap}}
+.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
+.reader-navigation .nav-placeholder{{font-size:.84em;white-space:nowrap;opacity:.38;cursor:default}}.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
+.reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}.reader-control-spacer{{flex:0 0 12px}}.reader-navigation .contents-button{{background:#fff;color:#294737;margin-left:2px}}
+.contents-dialog{{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}.contents-dialog::backdrop{{background:#17231dcc}}
+.contents-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.contents-heading h2{{margin:0;color:#294737}}.contents-heading .contents-close{{background:#f7f6f0;color:#294737}}
+.contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}.contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px}}.contents-groups a{{color:#294737;text-decoration:none}}
+.reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
+.panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.reader-error{{padding:14px 16px;border:1px solid #c9b9a5;border-radius:12px;background:#fff}}.reader-error p{{margin:0}}
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><a href="/translation">Translation service</a></header>
+<form class="nav reader-navigation" method="get" action="/reader"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{safe_reference}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button>{contents_button}</div><span class="nav-placeholder" aria-disabled="true">Next →</span></form>
+<main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="reader-error" role="alert"><p>{safe_message}</p></div></section><aside class="panel reader-notes" aria-label="Notes"></aside></main>{contents_dialog}
+<script>const d=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>d.showModal());d.querySelector('.contents-close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{{if(e.target===d)d.close()}});</script>'''
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed=urllib.parse.urlsplit(self.path)
         if parsed.path in ('/','/reader'):
             query=urllib.parse.parse_qs(parsed.query);book=query.get('book',['Gen'])[0]
+            chapter=1
             try:
                 reference=query.get('ref',[''])[0].strip()
                 if reference:
@@ -1198,7 +1828,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError(f'{book} is recognized, but original-language text has not been configured for this reader yet.')
                 body=reader_page(book,chapter,initial_verse,reference or None)
             except Exception as e:
-                body=page(book,message=f'<p class="card">{html.escape(str(e))}</p>')
+                body=reader_error_page(book,chapter,reference,str(e))
             self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body.encode());return
         if parsed.path=='/translation':
             self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(page().encode());return
@@ -1273,7 +1903,9 @@ class Handler(BaseHTTPRequestHandler):
                 selected_ref=f'{start[0]}:{start[1]}-{end[0]}:{end[1]}'
                 db=db_open();rows=selected_units(db,book,selected_ref)
                 run_units(book,rows,tsv,lang)
-            cards=[];quote_state=[]
+            cards=[]
+            quote_state=(job_quote_state_before(db,min(verse(row[1]) for row in rows))
+                         if book=='Job' and rows else [])
             for r in rows:
                 rec=db.execute('SELECT id,raw_translation,status FROM translations WHERE book=? AND start_verse=? AND end_verse=? AND status=? ORDER BY id DESC LIMIT 1',(book,r[1],r[2],'complete')).fetchone()
                 if not rec:
@@ -1284,7 +1916,9 @@ class Handler(BaseHTTPRequestHandler):
                     reindex=reindex_form(book,r[1],r[2],ref) if problem and problem[3] and problem[1]!='translation_incomplete' else ''
                     raw_button,raw_panel=raw_text_markup(problem[0],problem[3],visible=bool(problem and problem[3])) if problem else ('','')
                     index_button,index_panel=indexing_markup(db,problem[0]) if problem else ('','')
-                    cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{reindex}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}{index_panel}</article>')
+                    validation_button,validation_panel=(footnote_validation_markup(db,problem[0],problem[3])
+                                                        if problem else ('',''))
+                    cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{validation_button}{reindex}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}{index_panel}{validation_panel}</article>')
                     continue
                 tid,raw,status=rec
                 spans=coalesce_display_spans(db.execute('SELECT start_verse,end_verse,translated_text FROM spans WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall())
@@ -1295,8 +1929,14 @@ class Handler(BaseHTTPRequestHandler):
                 preamble=extract_preverse_text(raw,r[1],spans)
                 spans=split_spans_by_raw_verses(raw,spans)
                 restore_note_emphasis(raw,notes)
-                display_spans,positions,display_preamble=prepare_note_markers(spans,notes,preamble,r[1])
-                display_spans,quote_state=repeat_open_quotes_at_verse_breaks(display_spans,quote_state)
+                display_spans,positions,display_preamble=prepare_note_markers(
+                    spans,notes,preamble,r[1],raw=raw)
+                was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
+                display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
+                    display_spans,quote_state,job_mode=book=='Job')
+                if book=='Job':
+                    quote_state=continue_job_speech_at_chunk_end(
+                        db,tid,display_spans,quote_state,was_speaking)
                 notes.sort(key=lambda n:positions[n['ordinal']])
                 footnotes={}
                 for display,n in enumerate(notes,1):
@@ -1316,7 +1956,8 @@ class Handler(BaseHTTPRequestHandler):
                 reindex=reindex_form(book,r[1],r[2],ref)
                 raw_button,raw_panel=raw_text_markup(tid,raw)
                 index_button,index_panel=indexing_markup(db,tid)
-                cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{reindex}{action}</div></header>{raw_panel}{index_panel}{("<div class=\"unit-heading\">"+preamble_html+"</div>") if preamble_html else ""}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
+                validation_button,validation_panel=footnote_validation_markup(db,tid,raw)
+                cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{validation_button}{reindex}{action}</div></header>{raw_panel}{index_panel}{validation_panel}{("<div class=\"unit-heading\">"+preamble_html+"</div>") if preamble_html else ""}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
             msg=''.join(cards)
         except Exception as e:
             msg=f'<p class="card">{html.escape(str(e))}</p>'

@@ -293,6 +293,20 @@ def build_units(verses,initial,secondary,lang,second_lang,max_words,min_words,ps
   # Leviticus 18:6–16 is one continuous unit; ignore the OSHB spacing marks
   # between its individual prohibitions while retaining the boundary after 18:16.
   for verse_number in range(6,16):initial.pop((18,verse_number),None)
+ if book=='2Sam':
+  # The concluding roster in 2 Samuel 23:24–38 is one continuous unit.
+  for verse_number in range(24,38):initial.pop((23,verse_number),None)
+  if (23,23) in keys[:-1]:initial[(23,23)]=('editorial_paragraph','2 Samuel 23:24–38 unit start')
+  if (23,38) in keys[:-1]:initial[(23,38)]=('editorial_paragraph','2 Samuel 23:24–38 unit end')
+ if book=='1Kgs':
+  # The administrative roster in 1 Kings 4:1–19 is one translation unit.
+  for verse_number in range(1,19):initial.pop((4,verse_number),None)
+  if (3,28) in keys[:-1]:initial[(3,28)]=('editorial_paragraph','1 Kings 4:1–19 unit start')
+  if (4,19) in keys[:-1]:initial[(4,19)]=('editorial_paragraph','1 Kings 4:1–19 unit end')
+  # Keep 1 Kings 9:1 with the following unit, not the end of chapter 8.
+  for verse_number in range(54,66):initial.pop((8,verse_number),None)
+  initial.pop((9,1),None)
+  if (8,66) in keys[:-1]:initial[(8,66)]=('editorial_paragraph','1 Kings 9:1 starts the following unit')
  cut_map={k:(kind,mark,'documented_or_editorial') for k,(kind,mark) in initial.items() if k in keys[:-1]}
  spans=[];start=0
  for i,k in enumerate(keys):
