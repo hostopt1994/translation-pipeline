@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+import unicodedata
 import urllib.parse
 
 import translate_units as translator
@@ -377,11 +378,22 @@ def db_open():
       PRIMARY KEY(book,unit));
       CREATE TABLE IF NOT EXISTS app_books(
       book TEXT PRIMARY KEY, primary_language TEXT NOT NULL, source_file TEXT NOT NULL,
-      updated_at TEXT NOT NULL);''')
+      updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS validation_results(
+      translation_id INTEGER NOT NULL REFERENCES translations(id) ON DELETE CASCADE,
+      check_type TEXT NOT NULL, error_count INTEGER NOT NULL DEFAULT 0,
+      overridden INTEGER NOT NULL DEFAULT 0, details_json TEXT NOT NULL DEFAULT '[]',
+      checked_at TEXT NOT NULL, check_version TEXT NOT NULL DEFAULT 'v1',
+      PRIMARY KEY(translation_id,check_type));''')
+    validation_columns={row[1] for row in db.execute('PRAGMA table_info(validation_results)')}
+    if 'check_version' not in validation_columns:
+        db.execute("ALTER TABLE validation_results ADD COLUMN check_version TEXT NOT NULL DEFAULT 'v1'")
     db.commit()
     return db
 
 REQUESTED_UNIT_OVERRIDES={
+    'Gen':[('1:1','1:5'),('1:6','1:8'),('1:9','1:13'),
+           ('1:14','1:19'),('1:20','1:23')],
     '1Chr':[('1:1','1:23'),('1:24','1:42'),('2:1','2:20'),
             ('2:27','2:55'),('3:1','3:9'),('5:27','5:41'),
             ('6:1','6:15'),('6:16','6:34'),('6:35','6:66'),
@@ -391,6 +403,8 @@ REQUESTED_UNIT_OVERRIDES={
             ('28:1','28:21')],
     '2Chr':[('3:1','3:17'),('4:1','4:22'),('5:1','5:10')],
     'Ezra':[('4:8','4:16'),('4:17','4:22'),('5:6','5:17'),('6:1','6:12'),('9:3','10:1')],
+    'Jer':[('42:18','42:22'),('43:1','43:7'),('43:8','43:13'),('44:1','44:6')],
+    'Lam':[('3:1','3:18')],
 }
 
 def apply_requested_unit_overrides(units, source_verses, requested):
@@ -680,6 +694,11 @@ JOB_SPEECH_END_RE=re.compile(
     re.IGNORECASE)
 JOB_NESTED_SPEECH_INTRO_RE=re.compile(r'\bI will say to God:\s*$',re.IGNORECASE)
 JOB_OUTER_QUOTE_ENDS={(10,22),(14,22),(26,14),(28,28),(31,40),(33,33),(35,16),(37,24),(41,26)}
+CONTINUING_QUOTE_CLOSERS={'Jer':{(2,28):'”',(3,17):'’”'}}
+CONTINUING_QUOTE_OPENINGS={'Jer':{(3,18):'“‘'}}
+QUOTE_BOUNDARY_OVERRIDES={'Jer':{(4,4):None,(4,7):'”',(7,15):None,(7,19):'”',
+                                 (8,9):None,(8,15):'”',(8,16):None,
+                                 (9,6):None,(29,14):'”',(31,23):None}}
 
 def quote_closers(active):
     return ''.join('’' if opening=='‘' else '”' for opening in reversed(active))
@@ -689,6 +708,102 @@ def append_quote_closers(text,closers):
     marker=re.search(r'((?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])+\s*)$',text)
     if marker:return text[:marker.start()]+closers+text[marker.start():]
     return text+closers
+
+def preserve_continuing_outer_quotes(book,spans):
+    """Preserve known nested quote continuity across verse and chunk boundaries."""
+    endings=CONTINUING_QUOTE_CLOSERS.get(book,{})
+    openings=CONTINUING_QUOTE_OPENINGS.get(book,{})
+    if not endings and not openings:return spans
+    marker_suffix=r'(?:(?:\ue000\d+\ue001)|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])*\s*$'
+    for span in spans:
+        closers=endings.get(verse(span[1]))
+        if closers:
+            span[2]=re.sub(re.escape(closers)+r'(?='+marker_suffix+')','',span[2],count=1)
+        opening=openings.get(verse(span[0]))
+        if opening:
+            leading=len(span[2])-len(span[2].lstrip())
+            current=span[2][leading:]
+            if not current.startswith(opening):
+                if opening.startswith('“‘') and current.startswith('“'):
+                    span[2]=span[2][:leading]+'“‘'+current[1:]
+                else:span[2]=span[2][:leading]+opening+current
+    return spans
+
+def apply_quote_boundary_overrides(book,spans):
+    """Apply explicit editorial quote boundaries before quote-state tracking."""
+    overrides=QUOTE_BOUNDARY_OVERRIDES.get(book,{})
+    if not overrides:return spans
+    for span in spans:
+        boundary=verse(span[1])
+        if book=='Jer' and boundary==(29,4):
+            text=span[2].lstrip()
+            if not text.startswith('“'):text='“'+text
+            span[2]=text
+        if book=='Jer' and boundary in {(29,5),(29,8)}:
+            text=span[2].lstrip()
+            if text.startswith('“'):text='‘'+text[1:]
+            span[2]=text
+        if book=='Jer' and boundary==(29,7):
+            span[2]=re.sub(
+                r'”(?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])?\s*$)',
+                '’',span[2],count=1)
+        if book=='Jer' and boundary==(29,9):
+            span[2]=re.sub(r'”(?=\s+declares the LORD\.)','’',span[2],count=1)
+        if book=='Jer' and boundary==(9,3):
+            span[2]=span[2].lstrip()
+            if not span[2].startswith('“'):span[2]='“'+span[2]
+        if book=='Jer' and boundary==(9,5):
+            span[2]=span[2].replace('who I am. This is the declaration',
+                                    'who I am.” This is the declaration',1)
+        if book=='Jer' and boundary==(9,8):
+            text=span[2].lstrip()
+            if text.startswith('“'):text=text[1:]
+            span[2]=text.replace('“','‘').replace('”','’')
+        if book=='Jer' and boundary==(10,19):
+            text=span[2].lstrip()
+            if text.startswith('“'):text=text[1:]
+            span[2]=text.replace('‘This is my suffering, and I must bear it.’',
+                                 '“This is my suffering, and I must bear it.”',1)
+        if book=='Jer' and boundary==(10,20):
+            text=span[2].lstrip()
+            if text.startswith('“'):text=text[1:]
+            span[2]=re.sub(r'”(?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])*\s*$)','',text,count=1)
+        if book=='Jer' and boundary==(7,19):
+            for phrase in (
+                'But am I the one they are really hurting by provoking me?',
+                'Aren’t they hurting themselves, bringing shame upon their own faces?',
+            ):
+                opening='““' if phrase.startswith('But am I') else '“'
+                span[2]=span[2].replace(phrase,opening+phrase+'”',1)
+        if book=='Jer' and boundary==(7,20):
+            span[2]=span[2].replace('says: Look!','says: “Look!',1)
+            if span[2].rstrip().endswith('put out.'):
+                span[2]=span[2].rstrip()+'”'
+        if boundary not in overrides:continue
+        closer=overrides[boundary]
+        if closer is None:
+            span[2]=re.sub(
+                r'[”’](?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])*\s*$)',
+                '',span[2],count=1)
+        elif not span[2].rstrip().endswith(closer) or boundary in {(7,19),(29,14)}:
+            span[2]=append_quote_closers(span[2],closer)
+    return spans
+
+def normalize_quote_boundary_output(book,spans):
+    """Render nested speech marks at Jeremiah 7:19 after verse-level repetition."""
+    if book!='Jer':return spans
+    for span in spans:
+        if verse(span[1])!=(7,19):continue
+        text=span[2]
+        text=text.replace('““But am I','“‘But am I',1)
+        text=re.sub(r'me\?”((?:\ue000\d+\ue001)*) declares the LORD\.',
+                    r'me?’\1 declares the LORD.',text,count=1)
+        text=re.sub(r'(declares the LORD\.(?:\ue000\d+\ue001)*) “Aren’t',
+                    r'\1 ‘Aren’t',text,count=1)
+        text=re.sub(r'(bringing shame upon their own faces\?)””(?=\s*(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])?\s*$)',
+                    r'\1’”',text,count=1)
+        span[2]=text
+    return spans
 
 def job_quote_state_before(db,before):
     """Recover Job's open speech quote state from earlier completed units."""
@@ -1412,7 +1527,7 @@ def run_units(book,rows,tsv,lang,force=False,reindex_id=None,preserve_notes=Fals
                 w.writerow(dict(zip(fields,[book,n,r[1],r[2],r[3],r[4],lang,'',r[5],r[6],r[7],r[8]])))
         args=['--db',str(DB),'--primary-tsv',str(tsv),'--sources',
               'Open Scriptures Hebrew Bible (OSHB/WLC)' if lang=='hebrew' else 'SBL Greek New Testament',
-              '--backend','chatgpt-plan','--chatgpt-profile',str(PROFILE),
+              '--chatgpt-profile',str(PROFILE),
               '--index-model','gpt-6-luna','--index-reasoning-effort','high',str(path)]
         if force:args.append('--force')
         if reindex_id is not None:args.extend(['--reindex-id',str(reindex_id)])
@@ -1483,56 +1598,295 @@ def indexing_markup(db,translation_id):
            f'{response_body}<h4>Verse spans</h4>{span_html}<h4>Notes</h4>{note_html}</section>')
     return button,panel
 
-def footnote_validation_markup(db,translation_id,raw):
-    """Compare raw, indexed, and renderer-ready numbered footnote references."""
-    panel_id=f'footnote-validation-{translation_id}'
-    rows=db.execute('''SELECT ordinal,start_verse,end_verse,translated_text FROM spans
+VALIDATION_CHECKS={
+    'footnote_missing_reference':'Footnote reference missing from text',
+    'footnote_unindexed_reference':'Text reference has no note',
+    'footnote_duplicate_index':'Duplicate indexed footnote reference',
+    'footnote_duplicate_render':'Duplicate rendered footnote reference',
+    'term_yhwh':'YHWH must render as Yahweh',
+    'term_adonai':'Adonai must render as Sovereign',
+    'term_elyon':'Elyon must render as Most High',
+    'term_source_unavailable':'Original-language source unavailable',
+}
+
+def inline_reference_counts(texts):
+    counts={}
+    for text in texts:
+        for match in INLINE.finditer(text or ''):
+            raw=(match.group(8) if match.group(8) is not None else
+                 match.group(9) if match.group(9) is not None else match.group(10))
+            if raw is None:continue
+            try:number=int(raw.translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
+            except ValueError:continue
+            counts[number]=counts.get(number,0)+1
+    return counts
+
+def load_source_terminology(source_tsv):
+    counts={}
+    with Path(source_tsv).open(encoding='utf-8',newline='') as source:
+        for row in csv.DictReader(source,delimiter='\t'):
+            ref=row.get('ref','')
+            verse_counts={'YHWH':0,'Adonai':0,'Elyon':0}
+            for token in re.findall(r'[\u05d0-\u05ea\u0591-\u05c7]+',row.get('text','')):
+                token=''.join(ch for ch in unicodedata.normalize('NFD',token)
+                              if not 0x0591<=ord(ch)<=0x05AF)
+                unpointed=''.join(ch for ch in token if unicodedata.category(ch)!='Mn')
+                verse_counts['YHWH']+=int('יהוה' in unpointed)
+                verse_counts['Adonai']+=int('אֲדֹנָי' in token)
+                verse_counts['Elyon']+=int('עֶלְיוֹן' in token)
+            counts[ref]=verse_counts
+    return counts
+
+def collect_validation_findings(db,translation_id,raw,source_counts=None,lang='hebrew'):
+    """Return failing checks and their individual details for one translation."""
+    failures={key:[] for key in VALIDATION_CHECKS}
+    spans=db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
         WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
-    note_rows=db.execute('''SELECT ordinal,start_verse,end_verse,term,note FROM notes
-        WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
-    notes=group_anchored_notes(note_rows)
-    def counts(texts):
-        found={}
-        for text in texts:
-            for match in INLINE.finditer(text or ''):
-                number=(int(match.group(8).translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789'))) if match.group(8) is not None
-                        else int(match.group(9)) if match.group(9) is not None
-                        else int(match.group(10)) if match.group(10) is not None else None)
-                if number is not None:found[number]=found.get(number,0)+1
-        return found
-    raw_counts=counts(segment[2] for segment in raw_verse_segments(raw))
-    indexed_spans=[(start,end,text) for _,start,end,text in rows]
-    index_counts=counts(text for _,_,text in indexed_spans)
-    display_spans=split_spans_by_raw_verses(raw,indexed_spans)
-    restore_note_emphasis(raw,notes)
-    display_spans,_,_=prepare_note_markers(display_spans,notes,raw=raw)
-    rendered_counts=counts(text for _,_,text in display_spans)
+    notes=group_anchored_notes(db.execute('''SELECT ordinal,start_verse,end_verse,term,note FROM notes
+        WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall())
+    raw_counts=inline_reference_counts(segment[2] for segment in raw_verse_segments(raw or ''))
+    indexed_counts=inline_reference_counts(text for _,_,text in spans)
+    indexed_spans=[(start,end,text) for start,end,text in spans]
+    display_spans=split_spans_by_raw_verses(raw or '',indexed_spans)
+    restore_note_emphasis(raw or '',notes)
+    display_spans,_,_=prepare_note_markers(display_spans,notes,raw=raw or '')
+    rendered_counts=inline_reference_counts(text for _,_,text in display_spans)
     note_numbers={ordinal for note in notes for ordinal in note['ordinals']}
-    all_numbers=sorted(set(raw_counts)|set(index_counts)|set(rendered_counts)|note_numbers)
-    table_rows=[]
-    for number in all_numbers:
-        raw_count=raw_counts.get(number,0);index_count=index_counts.get(number,0)
+    for number in sorted(set(raw_counts)|set(indexed_counts)|set(rendered_counts)|note_numbers):
+        raw_count=raw_counts.get(number,0)
+        indexed_count=indexed_counts.get(number,0)
         rendered_count=rendered_counts.get(number,0)
-        if number not in note_numbers:result='Reference has no indexed note'
-        elif rendered_count==0:result='No rendered text reference'
-        elif raw_count and index_count>raw_count:result='Duplicate indexed reference(s)'
-        elif rendered_count>(raw_count or index_count or 1):result='Duplicate rendered reference(s)'
-        elif raw_count>index_count and rendered_count>=raw_count:
-            result=f'Renderer restored {raw_count-index_count} reference(s) omitted by indexing'
-        elif raw_count==0:result='Reference placed from note association'
-        else:result='References linked'
-        table_rows.append(f'<tr><th scope="row">{number}</th><td>{raw_count}</td><td>{index_count}</td>'
-                          f'<td>{rendered_count}</td><td>{html.escape(result)}</td></tr>')
-    if table_rows:
-        content=('<p>Counts compare raw response markers, stored indexed markers, and markers after reader rendering.</p>'
-                 '<div class="validation-table-wrap"><table class="validation-table"><thead><tr><th>Note</th>'
-                 '<th>Raw</th><th>Indexed</th><th>Rendered</th><th>Result</th></tr></thead><tbody>'
-                 +''.join(table_rows)+'</tbody></table></div>')
-    else:content='<p>No numbered footnote references or indexed notes were found.</p>'
-    button=(f'<button type="button" class="validation-toggle" aria-expanded="false" '
-            f'aria-controls="{panel_id}">Validate footnotes</button>')
-    panel=f'<section class="validation-panel" id="{panel_id}" hidden><h3>Footnote validation</h3>{content}</section>'
-    return button,panel
+        if number not in note_numbers and (raw_count or indexed_count or rendered_count):
+            failures['footnote_unindexed_reference'].append(
+                f'Marker {number}: {rendered_count} rendered reference(s), but no matching note is stored.')
+        elif number in note_numbers and rendered_count==0:
+            failures['footnote_missing_reference'].append(f'Note {number}: no reference is rendered in the text.')
+        elif raw_count and indexed_count>raw_count:
+            failures['footnote_duplicate_index'].append(
+                f'Marker {number}: {indexed_count} indexed reference(s) but {raw_count} in raw text.')
+        elif rendered_count>(raw_count or indexed_count or 1):
+            failures['footnote_duplicate_render'].append(
+                f'Marker {number}: {rendered_count} rendered reference(s), more than the source/index supports.')
+        elif raw_count>indexed_count and rendered_count<raw_count:
+            failures['footnote_missing_reference'].append(
+                f'Marker {number}: {rendered_count} rendered reference(s), but {raw_count} occur in raw text.')
+
+    if lang=='hebrew':
+        source_totals={'YHWH':0,'Adonai':0,'Elyon':0}
+        for start,end,_ in spans:
+            if not source_counts:
+                break
+            lo,hi=verse(start),verse(end)
+            for ref,counts in source_counts.items():
+                address=verse(ref)
+                if lo<=address<=hi:
+                    for name in source_totals:source_totals[name]+=counts[name]
+        if source_counts is None:
+            failures['term_source_unavailable'].append('The Hebrew source file could not be read for terminology checks.')
+        translated='\n'.join(text for _,_,text in spans)
+        actual={
+            'YHWH':len(re.findall(r'\bYahweh\b',translated,re.IGNORECASE)),
+            'Adonai':len(re.findall(r'\bSovereign(?:[’\']s)?\b',translated,re.IGNORECASE)),
+            'Elyon':len(re.findall(r'\bMost\s+High\b',translated,re.IGNORECASE)),
+        }
+        for name,key,english in (('YHWH','term_yhwh','Yahweh'),
+                                 ('Adonai','term_adonai','Sovereign'),
+                                 ('Elyon','term_elyon','Most High')):
+            expected=source_totals[name]
+            found=actual[name]
+            if expected!=found:
+                failures[key].append(
+                    f'Hebrew source has {expected} occurrence(s); translation has {found} “{english}” rendering(s).')
+    return {key:items for key,items in failures.items() if items}
+
+def refresh_validation_records(db):
+    """Persist check counts for the latest completed version of every chunk."""
+    records=db.execute('''SELECT t.id,t.book,t.start_verse,t.end_verse,t.raw_translation,
+          b.primary_language,b.source_file,t.updated_at
+        FROM translations t LEFT JOIN app_books b ON b.book=t.book
+        WHERE t.status='complete' AND t.id=(SELECT MAX(latest.id) FROM translations latest
+          WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+            AND latest.end_verse=t.end_verse AND latest.status='complete')
+        ORDER BY t.book,t.start_verse''').fetchall()
+    source_cache={}
+    for tid,book,start,end,raw,lang,source_file,translation_updated_at in records:
+        stored=db.execute('''SELECT COUNT(*),MIN(check_version),MAX(check_version),MIN(checked_at)
+            FROM validation_results WHERE translation_id=?''',(tid,)).fetchone()
+        if (stored[0]==len(VALIDATION_CHECKS) and stored[1]=='v1' and stored[2]=='v1'
+                and stored[3] and stored[3]>=translation_updated_at):
+            continue
+        source_counts=None
+        if lang=='hebrew' or (not lang and book in segmenter.OT):
+            path=Path(source_file) if source_file else None
+            if path and path.is_file():
+                cache_key=str(path.resolve())
+                if cache_key not in source_cache:
+                    source_cache[cache_key]=load_source_terminology(path)
+                source_counts=source_cache[cache_key]
+        effective_lang=lang or ('hebrew' if book in segmenter.OT else 'greek')
+        failures=collect_validation_findings(db,tid,raw,source_counts,effective_lang)
+        with db:
+            for check_type in VALIDATION_CHECKS:
+                details=failures.get(check_type,[])
+                details_json=json.dumps(details,ensure_ascii=False)
+                previous=db.execute('''SELECT error_count,overridden,details_json FROM validation_results
+                    WHERE translation_id=? AND check_type=?''',(tid,check_type)).fetchone()
+                overridden=int(bool(previous and previous[1] and previous[0]==len(details)
+                                    and previous[2]==details_json and details))
+                db.execute('''INSERT INTO validation_results
+                    (translation_id,check_type,error_count,overridden,details_json,checked_at,check_version)
+                    VALUES (?,?,?,?,?,?,?) ON CONFLICT(translation_id,check_type) DO UPDATE SET
+                    error_count=excluded.error_count,overridden=excluded.overridden,
+                    details_json=excluded.details_json,checked_at=excluded.checked_at,
+                    check_version=excluded.check_version''',
+                    (tid,check_type,len(details),overridden,details_json,translator.utc(),'v1'))
+
+def validation_page(show_overridden=False,message='',book_filter=''):
+    db=db_open()
+    refresh_validation_records(db)
+    rows=db.execute('''SELECT t.id,t.book,t.start_verse,t.end_verse,r.check_type,
+          r.error_count,r.overridden,r.details_json
+        FROM validation_results r JOIN translations t ON t.id=r.translation_id
+        WHERE r.error_count>0 AND t.status='complete'
+          AND t.id=(SELECT MAX(latest.id) FROM translations latest
+            WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+              AND latest.end_verse=t.end_verse AND latest.status='complete')
+          AND (? OR r.overridden=0) AND (?='' OR t.book=?)''',
+        (int(show_overridden),book_filter,book_filter)).fetchall()
+    book_order={book:index for index,book in enumerate(BOOKS)}
+    rows=sorted(rows,key=lambda row:(book_order.get(row[1],len(book_order)),verse(row[2]),row[0],row[5]))
+    chunks={}
+    for tid,book,start,end,check_type,count,overridden,details_json in rows:
+        chunks.setdefault(tid,{'book':book,'start':start,'end':end,'checks':[]})['checks'].append(
+            (check_type,count,bool(overridden),json.loads(details_json or '[]')))
+    cards=[]
+    for tid,item in chunks.items():
+        def address(value):
+            ch,v=verse(value);return f'{ch}:{v}'
+        ref=f'{item["book"]} {address(item["start"])}'
+        if item['end']!=item['start']:ref+=f'–{address(item["end"])}'
+        checks=[]
+        for check_type,count,overridden,details in item['checks']:
+            title=VALIDATION_CHECKS[check_type]
+            detail_html=''.join(f'<li>{html.escape(detail)}</li>' for detail in details)
+            state='<strong class="override-state">Overridden</strong>' if overridden else ''
+            desired=0 if overridden else 1
+            action='Restore review' if overridden else 'Override this check'
+            form=f'''<form method="post" action="/validation" class="override-form">
+<input type="hidden" name="action" value="set_validation_override">
+<input type="hidden" name="translation_id" value="{tid}">
+<input type="hidden" name="check_type" value="{html.escape(check_type,quote=True)}">
+<input type="hidden" name="overridden" value="{desired}">
+<input type="hidden" name="show_overridden" value="{int(show_overridden)}">
+<input type="hidden" name="book" value="{html.escape(book_filter,quote=True)}">
+<button type="submit">{action}</button></form>'''
+            checks.append(f'<li class="failed-check"><div class="failed-check-heading"><strong>{html.escape(title)}</strong>'
+                          f'<span>{count} error(s)</span>{state}{form}</div><ul>{detail_html}</ul></li>')
+        cards.append(f'<article class="validation-card"><header class="validation-card-header"><h2>{html.escape(ref)}</h2>'
+                     f'<a href="/validation/chunk?id={tid}">Show exact chunk</a></header>'
+                     f'<ul class="failed-checks">{"".join(checks)}</ul></article>')
+    show_value='0' if show_overridden else '1'
+    show_query=urllib.parse.urlencode({'book':book_filter,'show_overridden':show_value})
+    show_link=('<a href="/validation?'+show_query+'">Hide overridden checks</a>' if show_overridden else
+               '<a href="/validation?'+show_query+'">Show overridden checks</a>')
+    books=db.execute('''SELECT DISTINCT t.book FROM translations t WHERE t.status='complete'
+        AND t.id=(SELECT MAX(latest.id) FROM translations latest WHERE latest.book=t.book
+          AND latest.start_verse=t.start_verse AND latest.end_verse=t.end_verse AND latest.status='complete')
+        ORDER BY t.book''').fetchall()
+    options=['<option value="">All books</option>']
+    for (book,) in books:
+        selected=' selected' if book==book_filter else ''
+        label=BOOK_FULL_NAMES.get(book,book)
+        options.append(f'<option value="{html.escape(book,quote=True)}"{selected}>{html.escape(label)}</option>')
+    filter_form=(f'<form class="validation-filter" method="get" action="/validation">'
+                 f'<label>Book <select name="book">{"".join(options)}</select></label>'
+                 f'<input type="hidden" name="show_overridden" value="{int(show_overridden)}">'
+                 '<button type="submit">Filter</button></form>')
+    empty=('No failed validation checks were found.' if show_overridden else
+           'No unoverridden validation failures were found.')
+    content=''.join(cards) if cards else f'<p class="empty-state">{empty}</p>'
+    return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Translation validation</title><style>
+body{{font:16px/1.5 system-ui,sans-serif;max-width:960px;margin:28px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
+h1,h2{{color:#294737}}.validation-nav{{display:flex;justify-content:space-between;align-items:center;gap:14px}}
+.validation-nav a{{color:#294737}}.validation-card{{background:white;border:1px solid #dddccf;border-radius:12px;padding:14px 18px;margin:12px 0}}
+.validation-card-header{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}.validation-card h2{{font-size:1.15em;margin:0}}
+.validation-filter{{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0;padding:10px;background:#fff;border:1px solid #dddccf;border-radius:10px}}
+.validation-filter label{{display:flex;align-items:center;gap:8px}}.validation-filter select{{font:inherit;padding:6px 9px;border:1px solid #aaa;border-radius:7px}}
+.failed-checks,.failed-check ul{{padding-left:22px;margin:8px 0}}
+.failed-check{{margin:10px 0}}.failed-check-heading{{display:flex;align-items:center;gap:12px;flex-wrap:wrap}}
+.failed-check-heading>span,.override-state{{color:#7b3d36;font-size:.9em}}.override-state{{color:#4f6a45}}
+.override-form{{margin:0 0 0 auto}}button{{font:inherit;padding:5px 9px;border:1px solid #aaa;border-radius:7px;background:#294737;color:white}}
+.empty-state{{padding:14px;background:white;border-radius:10px}}.message{{padding:10px;background:#edf2e9;border-radius:8px}}
+</style><header class="validation-nav"><h1>Translation validation</h1><nav><a href="/translation">Translation service</a> · {show_link}</nav></header>
+<p>Only chunks with failed checks are listed. Overrides mark a finding as accepted without changing the text or check count.</p>
+{filter_form}{f'<p class="message">{html.escape(message)}</p>' if message else ''}{content}'''
+
+def validation_chunk_page(translation_id):
+    db=db_open()
+    row=db.execute('''SELECT t.id,t.book,t.start_verse,t.end_verse,t.raw_translation
+        FROM translations t WHERE t.id=? AND t.status='complete'
+          AND t.id=(SELECT MAX(latest.id) FROM translations latest
+            WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+              AND latest.end_verse=t.end_verse AND latest.status='complete')''',
+        (translation_id,)).fetchone()
+    if not row:
+        return '<!doctype html><meta charset="utf-8"><title>Chunk unavailable</title><p>This completed chunk is no longer current.</p><p><a href="/validation">Back to validation</a></p>'
+    tid,book,start,end,raw=row
+    spans=[tuple(item) for item in db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
+        WHERE translation_id=? ORDER BY ordinal''',(tid,)).fetchall()]
+    note_rows=[(i,*item) for i,item in enumerate(db.execute('''SELECT start_verse,end_verse,term,note
+        FROM notes WHERE translation_id=? ORDER BY ordinal''',(tid,)).fetchall(),1)]
+    book_source=db.execute('SELECT source_file FROM app_books WHERE book=?',(book,)).fetchone()
+    available_refs=set()
+    if book_source and Path(book_source[0]).is_file():
+        with Path(book_source[0]).open(encoding='utf-8',newline='') as source:
+            available_refs={verse(item['ref']) for item in csv.DictReader(source,delimiter='\t')}
+    note_rows.extend(omitted_verse_note_rows(book,start,end,available_refs,note_rows))
+    notes=group_anchored_notes(note_rows)
+    preamble=extract_preverse_text(raw or '',start,spans)
+    spans=split_spans_by_raw_verses(raw or '',spans)
+    restore_note_emphasis(raw or '',notes)
+    display_spans,positions,display_preamble=prepare_note_markers(spans,notes,preamble,start,raw=raw or '')
+    apply_quote_boundary_overrides(book,display_spans)
+    quote_state=(job_quote_state_before(db,verse(start)) if book=='Job' else [])
+    was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
+    display_spans,quote_state=repeat_open_quotes_at_verse_breaks(display_spans,quote_state,job_mode=book=='Job')
+    normalize_quote_boundary_output(book,display_spans)
+    preserve_continuing_outer_quotes(book,display_spans)
+    if book=='Job':
+        quote_state=continue_job_speech_at_chunk_end(db,tid,display_spans,quote_state,was_speaking)
+    notes.sort(key=lambda note:positions[note['ordinal']])
+    footnotes={}
+    for number,note in enumerate(notes,1):
+        entry=(f'chunk-footnote-{tid}-{note["ordinal"]}',f'chunk-footnote-ref-{tid}-{note["ordinal"]}',number,note['ordinal'])
+        for source_ordinal in note['ordinals']:footnotes[source_ordinal]=entry
+        if letter:=note_letter(note['term']):footnotes[f'letter:{letter}']=entry
+    refs={}
+    preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=refs,
+                                allow_bold=False,allow_italic=False) if display_preamble else ''
+    verse_html=[]
+    for span in display_spans:
+        label=display_verse_label(span[0],span[1],verse(start)[0])
+        verse_html.append(f'<div class="verse-row">{markdown_html(span[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=refs,allow_bold=False,allow_italic=False)}</div>')
+    note_html=''.join(render_note(i+1,note['term'],note['note'],
+                      f'chunk-footnote-{tid}-{note["ordinal"]}',
+                      f'chunk-footnote-ref-{tid}-{note["ordinal"]}')
+                      for i,note in enumerate(notes))
+    ch1,v1=verse(start);ch2,v2=verse(end)
+    label=f'{BOOK_FULL_NAMES.get(book,book)} {ch1}:{v1}'
+    if (ch1,v1)!=(ch2,v2):label+=f'–{ch2}:{v2}'
+    validation_url='/validation?'+urllib.parse.urlencode({'book':book})
+    return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(label)} · Translation chunk</title><style>
+body{{font:17px/1.6 system-ui,sans-serif;max-width:900px;margin:28px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
+h1,h2{{color:#294737}}nav{{margin-bottom:16px}}nav a{{color:#294737}}.chunk-view,.raw-view{{background:white;border:1px solid #dddccf;border-radius:12px;padding:16px;margin:12px 0}}
+.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.4em;vertical-align:super}}.verse-row{{margin:0 0 8px}}
+.unit-heading{{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 6px}}
+.footnote{{padding:5px 0}}.footnote p{{margin:.15em 0}}.raw-view summary{{cursor:pointer;font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto}}
+</style><nav><a href="{validation_url}">← Back to {html.escape(BOOK_FULL_NAMES.get(book,book))} validation</a> · <a href="/validation">All validation</a></nav>
+<h1>{html.escape(label)}</h1><section class="chunk-view">{f'<div class="unit-heading">{preamble_html}</div>' if preamble_html else ''}{''.join(verse_html)}{f'<h2>Notes</h2>{note_html}' if notes else ''}</section>
+<details class="raw-view"><summary>Show raw received text</summary><pre>{html.escape(raw or '')}</pre></details>'''
 
 def page(book='Gen',ref='',message=''):
     esc=html.escape
@@ -1543,28 +1897,17 @@ def page(book='Gen',ref='',message=''):
 <title>Scripture Translation</title><style>
 body{{font:17px/1.55 system-ui,sans-serif;max-width:850px;margin:36px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
 h1{{color:#294737}}form,.card{{background:white;border:1px solid #dddccf;border-radius:14px;padding:18px;margin:16px 0}}.chunk-header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.chunk-header h2{{margin:0}}.chunk-actions{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}.chunk-action{{padding:0;margin:0;border:0;background:transparent;flex:0 0 auto}}.chunk-action button,.raw-toggle,.index-toggle,.validation-toggle{{font-size:.8em;padding:6px 10px}}.raw-panel h3,.index-panel h3,.validation-panel h3{{font-size:1em;margin:.8em 0 .35em}}.raw-panel[hidden],.index-panel[hidden],.validation-panel[hidden]{{display:none}}.index-panel,.validation-panel{{margin-top:12px;padding:12px;background:#f7f6f0;border-radius:8px}}.index-panel h4{{font-size:.9em;margin:.8em 0 .25em}}.index-panel ol{{margin:.2em 0;padding-left:24px}}.indexing-data{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2em 0 .5em;font: .82em/1.4 ui-monospace,monospace}}.validation-panel>p{{margin:.2em 0 .6em;font-size:.86em;color:#555}}.validation-table-wrap{{overflow-x:auto}}.validation-table{{border-collapse:collapse;width:100%;font-size:.84em}}.validation-table th,.validation-table td{{padding:5px 8px;border-bottom:1px solid #dddccf;text-align:left;vertical-align:top}}.validation-table th:nth-child(2),.validation-table th:nth-child(3),.validation-table th:nth-child(4),.validation-table td:nth-child(2),.validation-table td:nth-child(3),.validation-table td:nth-child(4){{text-align:center;width:1%}}
-label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}.results-tabs{{display:flex;gap:8px;margin:14px 0 0}}.results-tabs button{{border-radius:9px 9px 0 0;background:#e5e7df;color:#294737}}.results-tabs button[aria-pressed="true"]{{background:#294737;color:white}}.validation-mode .card> :not(header):not(.validation-panel){{display:none}}.validation-mode .chunk-actions{{display:none}}.validation-mode .validation-panel{{display:block}}
+label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}
 button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
 .raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}.unit-heading{{margin:0 0 .55em;padding:0 0 .35em;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 .35em}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}
 </style><h1>Scripture Translation</h1><p class="muted">Sign in with ChatGPT to use your plan. Complete original-language translation units are kept intact.</p>
-<p><a href="/">Reader</a></p>
+<p><a href="/">Reader</a> · <a href="/validation">Validation</a></p>
 <form id="translation-form" method="post" action="/translation">{auth}
 <label>Passage reference <input name="ref" value="{esc(ref)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1 · Jn next" required></label>
 <button name="action" value="translate">Get Translations</button></form>
-<nav class="results-tabs" aria-label="Translation results views"><button type="button" id="translations-tab" aria-pressed="true">Translations</button><button type="button" id="validation-tab" aria-pressed="false">Footnote validation</button></nav>
 <div id="translation-results" aria-live="polite">{message}</div>
 <script>
 const results=document.getElementById('translation-results');
-const translationsTab=document.getElementById('translations-tab');
-const validationTab=document.getElementById('validation-tab');
-function setResultsView(validation){{
-  results.classList.toggle('validation-mode',validation);
-  translationsTab.setAttribute('aria-pressed',String(!validation));
-  validationTab.setAttribute('aria-pressed',String(validation));
-  results.querySelectorAll('.validation-panel').forEach(panel=>{{panel.hidden=!validation;}});
-}}
-translationsTab.addEventListener('click',()=>setResultsView(false));
-validationTab.addEventListener('click',()=>setResultsView(true));
 function showWaiting(button){{
   if(button){{button.textContent='Waiting for results...';button.disabled=true;}}
   results.querySelectorAll('.waiting-status').forEach(status=>status.remove());
@@ -1592,13 +1935,6 @@ document.querySelectorAll('.index-toggle').forEach(button=>button.addEventListen
   panel.hidden=!open;
   button.setAttribute('aria-expanded',String(open));
   button.textContent=open?'Hide indexing info':'Show indexing info';
-}}));
-document.querySelectorAll('.validation-toggle').forEach(button=>button.addEventListener('click',()=>{{
-  const panel=document.getElementById(button.getAttribute('aria-controls'));
-  const open=panel.hidden;
-  panel.hidden=!open;
-  button.setAttribute('aria-expanded',String(open));
-  button.textContent=open?'Hide validation':'Validate footnotes';
 }}));
 </script>'''
     return content
@@ -1648,9 +1984,12 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
                  if book=='Job' and prepared_units else [])
     quote_ready=[]
     for tid,spans,selected_notes,display_spans,display_preamble,unit_start in prepared_units:
+        apply_quote_boundary_overrides(book,display_spans)
         was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
         display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
             display_spans,quote_state,job_mode=book=='Job')
+        normalize_quote_boundary_output(book,display_spans)
+        preserve_continuing_outer_quotes(book,display_spans)
         if book=='Job':
             quote_state=continue_job_speech_at_chunk_end(db,tid,display_spans,quote_state,was_speaking)
         quote_ready.append((tid,spans,selected_notes,display_spans,display_preamble,unit_start))
@@ -1832,18 +2171,45 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body.encode());return
         if parsed.path=='/translation':
             self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(page().encode());return
+        if parsed.path=='/validation':
+            query=urllib.parse.parse_qs(parsed.query)
+            show_overridden=query.get('show_overridden',['0'])[0]=='1'
+            book_filter=query.get('book',[''])[0]
+            body=validation_page(show_overridden,book_filter=book_filter).encode()
+            self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
+        if parsed.path=='/validation/chunk':
+            query=urllib.parse.parse_qs(parsed.query)
+            try:translation_id=int(query.get('id',['0'])[0])
+            except ValueError:translation_id=0
+            body=validation_chunk_page(translation_id).encode()
+            self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
         self.send_error(404)
     def do_POST(self):
         form=urllib.parse.parse_qs(self.rfile.read(int(self.headers.get('Content-Length','0'))).decode())
         ref=form.get('ref',[''])[0].strip();book=form.get('book',['Gen'])[0]
         try:
+            action=form.get('action',['translate'])[0]
+            if action=='set_validation_override':
+                translation_id=int(form.get('translation_id',['0'])[0])
+                check_type=form.get('check_type',[''])[0]
+                overridden=int(form.get('overridden',['0'])[0])
+                show_overridden=form.get('show_overridden',['0'])[0]=='1'
+                if check_type not in VALIDATION_CHECKS or overridden not in (0,1):
+                    raise ValueError('Invalid validation override request.')
+                db=db_open()
+                with db:
+                    db.execute('''UPDATE validation_results SET overridden=?
+                        WHERE translation_id=? AND check_type=? AND error_count>0''',
+                        (overridden,translation_id,check_type))
+                book_filter=form.get('book',[''])[0]
+                body=validation_page(show_overridden,'Validation override saved.',book_filter).encode()
+                self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
             if form.get('action',['translate'])[0]=='signin':
                 ChatGPTPlan(PROFILE).sign_in()
                 msg='Signed in with ChatGPT. You can now request translations.'
                 body=page(book,ref,f'<p class="card">{html.escape(msg)}</p>').encode()
                 self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
             if not ChatGPTPlan(PROFILE).profile: raise ValueError('Sign in with ChatGPT before requesting translations.')
-            action=form.get('action',['translate'])[0]
             available_refs=set()
             if action=='requery':
                 book=form.get('book',[''])[0]
@@ -1916,9 +2282,7 @@ class Handler(BaseHTTPRequestHandler):
                     reindex=reindex_form(book,r[1],r[2],ref) if problem and problem[3] and problem[1]!='translation_incomplete' else ''
                     raw_button,raw_panel=raw_text_markup(problem[0],problem[3],visible=bool(problem and problem[3])) if problem else ('','')
                     index_button,index_panel=indexing_markup(db,problem[0]) if problem else ('','')
-                    validation_button,validation_panel=(footnote_validation_markup(db,problem[0],problem[3])
-                                                        if problem else ('',''))
-                    cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{validation_button}{reindex}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}{index_panel}{validation_panel}</article>')
+                    cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{reindex}{action}</div></header><p>Translation unavailable: {html.escape(detail)}</p>{raw_panel}{index_panel}</article>')
                     continue
                 tid,raw,status=rec
                 spans=coalesce_display_spans(db.execute('SELECT start_verse,end_verse,translated_text FROM spans WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall())
@@ -1931,9 +2295,12 @@ class Handler(BaseHTTPRequestHandler):
                 restore_note_emphasis(raw,notes)
                 display_spans,positions,display_preamble=prepare_note_markers(
                     spans,notes,preamble,r[1],raw=raw)
+                apply_quote_boundary_overrides(book,display_spans)
                 was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
                 display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
                     display_spans,quote_state,job_mode=book=='Job')
+                normalize_quote_boundary_output(book,display_spans)
+                preserve_continuing_outer_quotes(book,display_spans)
                 if book=='Job':
                     quote_state=continue_job_speech_at_chunk_end(
                         db,tid,display_spans,quote_state,was_speaking)
@@ -1956,8 +2323,7 @@ class Handler(BaseHTTPRequestHandler):
                 reindex=reindex_form(book,r[1],r[2],ref)
                 raw_button,raw_panel=raw_text_markup(tid,raw)
                 index_button,index_panel=indexing_markup(db,tid)
-                validation_button,validation_panel=footnote_validation_markup(db,tid,raw)
-                cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{validation_button}{reindex}{action}</div></header>{raw_panel}{index_panel}{validation_panel}{("<div class=\"unit-heading\">"+preamble_html+"</div>") if preamble_html else ""}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
+                cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{reindex}{action}</div></header>{raw_panel}{index_panel}{("<div class=\"unit-heading\">"+preamble_html+"</div>") if preamble_html else ""}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
             msg=''.join(cards)
         except Exception as e:
             msg=f'<p class="card">{html.escape(str(e))}</p>'

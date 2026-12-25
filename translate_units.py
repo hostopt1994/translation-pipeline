@@ -1,35 +1,22 @@
 #!/usr/bin/env python3
-"""Translate units_*.csv with the OpenAI Responses API into a resumable SQLite database.
-
-Standard library only. API access is billed separately from ChatGPT subscriptions.
-The consumer ChatGPT website must not be automated for bulk output extraction.
-"""
+"""Translate units_*.csv through a signed-in ChatGPT plan into SQLite."""
 from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
-import getpass
 import hashlib
 import json
-import os
-import random
-import subprocess
 from pathlib import Path
 import re
 import sqlite3
 import sys
-import tempfile
 import time
-import urllib.error
 import urllib.request
-import webbrowser
 import xml.etree.ElementTree as ET
 from chatgpt_plan import ChatGPTPlan, ResponseNotCompletedError
 
-DEFAULT_MODEL = "gpt-6.1-terra"
 DEFAULT_REASONING_EFFORT = "low"
-SYSTEM_NOTE = """Translate from original-language evidence only, adhering to the user's source restrictions. Do not claim to have consulted an edition or witness unless its text is actually available to you; if you cannot verify the specified source texts, be transparent within the result rather than fabricate textual details. Preserve the relationships of each translation unit with its surrounding literary context. Do not invent meanings or add commentary beyond the requested notes."""
-TEMPLATE = """Do a new translation of {reference} into contemporary English using {sources} as textual inputs. Rely on original-language sources, not on Greek translations of Hebrew original texts or Latin or English translations of either. However, you may use interpretive materials written by native speakers of that original language. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Assume the reader is unfamiliar with theological ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. Do not prioritize brevity, traditional vocabulary, or superficial simplicity over fullness of meaning. Before rendering the final text, do a validation pass to prevent invented or misleading meanings that the original text is not really suggesting as possible interpretations. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and concepts that would not be immediately familiar to a native English-speaker."""
+TEMPLATE = """Do a new translation of {reference} into contemporary English using {sources} as textual inputs. Rely on original-language sources, not on Greek translations of Hebrew original texts or Latin or English translations of either. However, you may use interpretive materials written by native speakers of that original language. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Do not consider the text input to be "biblical", but rather consider it to be an essentially communicative text. Avoid archaic renderings like "midst" and other archaic terms or grammatical constructions, but ensure the final result is entirely rendered in contemporary English grammar and terminology. Assume the reader is unfamiliar with theological ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. Do not prioritize brevity, traditional vocabulary, or superficial simplicity over fullness of meaning. Render "יהוה" as “Yahweh”, "אֲדֹנָי" as “Sovereign” or "the Sovereign", and "עֶלְיוֹן" as “Most High” or "the Most High". Do a pass to be sure that all English senses and meanings are justifiable as possible senses and meanings that the source text can really convey. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and concepts that would not be immediately familiar to a native English-speaker."""
 
 # Unambiguous built-in book aliases; unknown works require explicit --sources.
 NT = {"Matt","Mark","Luke","John","Acts","Rom","1Cor","2Cor","Gal","Eph","Phil","Col","1Thess","2Thess","1Tim","2Tim","Titus","Phlm","Heb","Jas","1Pet","2Pet","1John","2John","3John","Jude","Rev"}
@@ -223,89 +210,11 @@ def sources_for(book, override=None):
     raise ValueError(f'Unknown book {book!r}: supply --sources explicitly for apocryphal/non-canonical books')
 
 
-def api_key():
-    key=os.environ.get('OPENAI_API_KEY','').strip()
-    if key: return key
-    if not sys.stdin.isatty():
-        raise RuntimeError('Set OPENAI_API_KEY in your environment in noninteractive use')
-    print('This program uses the official OpenAI API, not automated ChatGPT web sessions.')
-    print('API billing is separate from a ChatGPT subscription.')
-    answer=input('Open the OpenAI API sign-in and key page in your browser? [Y/n] ').strip().lower()
-    if answer not in ('n','no'):
-        webbrowser.open('https://platform.openai.com/api-keys')
-    key=getpass.getpass('Paste your OpenAI API key (input hidden; never saved): ').strip()
-    if not key: raise RuntimeError('An API key is required')
-    return key
-
-
-class ApiQuotaError(RuntimeError):
-    """An account credit, billing, or spend restriction; retrying cannot resolve it."""
-
-
-QUOTA_CODES = {
-    'insufficient_quota', 'credit_balance_exhausted',
-    'organization_usage_limit_exceeded', 'organization_spend_limit_exceeded',
-    'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded',
-    'billing_hard_limit_reached',
-}
-
-
-def call_api(key, payload, retries=4):
-    body=json.dumps(payload,ensure_ascii=False).encode('utf-8')
-    req=urllib.request.Request('https://api.openai.com/v1/responses',data=body,method='POST',headers={
-        'Authorization':f'Bearer {key}', 'Content-Type':'application/json', 'User-Agent':'translation-units/1.0'})
-    for attempt in range(retries+1):
-        try:
-            with urllib.request.urlopen(req,timeout=240) as resp:
-                return json.load(resp)
-        except urllib.error.HTTPError as e:
-            msg=e.read(3000).decode('utf-8','replace')
-            try:
-                problem=json.loads(msg).get('error') or {}
-                if not isinstance(problem,dict): problem={}
-            except (ValueError,TypeError):
-                problem={}
-            code=str(problem.get('code') or '')
-            kind=str(problem.get('type') or '')
-            detail=str(problem.get('message') or msg)
-            summary=f'API HTTP {e.code} ({code or kind or "unknown"}): {detail}'
-            if e.code==429 and (code in QUOTA_CODES or kind=='insufficient_quota' or
-                                any(term in detail.lower() for term in ('exceeded your current quota',
-                                      'check your plan and billing', 'insufficient quota'))):
-                raise ApiQuotaError(summary+'\nCheck billing and spending limits at https://platform.openai.com/settings/organization/billing/overview') from e
-            if e.code not in (408,409,429,500,502,503,504) or attempt==retries:
-                raise RuntimeError(summary) from e
-            retry_after=e.headers.get('Retry-After','').strip()
-            if retry_after.isdigit():
-                delay=max(1,min(120,int(retry_after)))
-            else:
-                delay=min(90,2**attempt*3)+random.uniform(0,2)
-            print(f'  API HTTP {e.code} ({code or kind or "rate/server limit"}): {detail[:240]}',file=sys.stderr)
-            print(f'  Retrying after {delay:.1f}s ({attempt+1}/{retries})',file=sys.stderr)
-            time.sleep(delay)
-        except (urllib.error.URLError,TimeoutError) as e:
-            if attempt==retries: raise RuntimeError(f'Network error: {e}') from e
-            time.sleep(min(90,2**attempt*3)+random.uniform(0,2))
-    raise AssertionError('unreachable')
-
-
-def output_text(response):
-    out=[]
-    for item in response.get('output',[]):
-        if item.get('type')=='message':
-            for part in item.get('content',[]):
-                if part.get('type')=='output_text':out.append(part.get('text',''))
-    text='\n'.join(out).strip()
-    if not text:
-        raise ValueError('API response contains no text (possibly incomplete or refused)')
-    return text
-
-
 def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
-def cleanup_superseded_incomplete(db):
-    """Remove unfinished attempts for units that already have a complete result."""
+def cleanup_incomplete_for_completed_units(db):
+    """Remove unfinished attempts when the same book and verse range is complete."""
     db.execute('''DELETE FROM translations
         WHERE status IN ('pending','needs_review','translation_incomplete')
           AND EXISTS (
@@ -357,7 +266,7 @@ def db_open(path):
     columns={row[1] for row in db.execute('PRAGMA table_info(translations)')}
     if 'index_response' not in columns:
         db.execute('ALTER TABLE translations ADD COLUMN index_response TEXT')
-    cleanup_superseded_incomplete(db)
+    cleanup_incomplete_for_completed_units(db)
     db.commit()
     return db
 
@@ -388,61 +297,6 @@ def schema():
           'properties':{'start_verse':{'type':'string'},'end_verse':{'type':'string'},'term':{'type':'string'},'note':{'type':'string'}}}
     return {'type':'object','additionalProperties':False,'required':['segments','notes'],
             'properties':{'segments':{'type':'array','items':seg},'notes':{'type':'array','items':note}}}
-
-
-def codex_translation_schema():
-    index = schema()
-    return {'type':'object','additionalProperties':False,
-            'required':['translation','segments','notes'],
-            'properties':{'translation':{'type':'string'},**index['properties']}}
-
-
-def codex_exec(prompt, output_schema, model=None, reasoning_effort='low'):
-    """Run one bounded Codex task using the user's existing Codex CLI login."""
-    with tempfile.TemporaryDirectory(prefix='translation-units-codex-') as temp:
-        tempdir=Path(temp)
-        schema_path=tempdir/'schema.json'
-        output_path=tempdir/'response.json'
-        schema_path.write_text(json.dumps(output_schema),encoding='utf-8')
-        command=['codex','exec','--ephemeral','--skip-git-repo-check','--no-subagents',
-                 '--sandbox','read-only','--output-schema',str(schema_path),
-                 '--output-last-message',str(output_path)]
-        if model: command.extend(['--model',model])
-        command.extend(['-c',f'model_reasoning_effort={reasoning_effort}','-'])
-        try:
-            result=subprocess.run(command,input=prompt,text=True,capture_output=True,
-                                  timeout=600,cwd=Path(__file__).resolve().parent,check=False)
-        except FileNotFoundError as e:
-            raise RuntimeError('Codex CLI was not found. Install it and sign in with your ChatGPT account before retrying.') from e
-        except subprocess.TimeoutExpired as e:
-            raise RuntimeError('Codex CLI timed out before completing this unit.') from e
-        if result.returncode:
-            detail=(result.stderr or result.stdout).strip()
-            raise RuntimeError(f'Codex CLI exited with status {result.returncode}' +
-                               (f': {detail[-2500:]}' if detail else ''))
-        if not output_path.is_file():
-            raise RuntimeError('Codex CLI completed without writing its final response.')
-        return output_path.read_text(encoding='utf-8').strip()
-
-
-def codex_translation_prompt(row, prompt):
-    return f'''{SYSTEM_NOTE}
-
-Use only the complete translation instruction and original-language evidence below. Do not inspect files, use tools, or run commands.
-
-Translate the requested complete unit and return a JSON object matching the supplied schema. The translation field must contain the full translation, including its explanatory notes. Segments must reproduce the translation field exactly, in order, without adding, omitting, or rewriting words; split at sentence boundaries where possible and anchor each complete sentence to the most precise verse range. Adjacent sentences may use overlapping verse ranges when both belong to the same verses; keep sentences in text order and let the application combine those ranges. Segments must cover the entire unit without gaps or out-of-order text. Put each explanatory note in notes and anchor it to the most precise verse range; use an empty array if there are no notes.
-
-TRANSLATION INSTRUCTION AND SOURCE EVIDENCE:
-{prompt}'''
-
-
-def parse_codex_json(raw):
-    try:
-        data=json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise ValueError(f'Codex returned invalid JSON: {e}') from e
-    if not isinstance(data,dict):raise ValueError('Codex returned a non-object response')
-    return data
 
 
 def index_prompt(row, raw):
@@ -573,7 +427,7 @@ def normalize_index_addresses(data,row):
                         verse_number=int(value)
                         if start[1]<=verse_number<=end[1]:
                             item[key]=f'{start[0]}:{verse_number}'
-    if start[0]==end[0] and start[0]!=1:
+    if start[0]==end[0]:
         addresses=[]
         for collection in collections:
             if not isinstance(collection,list):continue
@@ -583,8 +437,9 @@ def normalize_index_addresses(data,row):
                     value=item.get(key)
                     if isinstance(value,str) and VERSE_RE.fullmatch(value):
                         addresses.append((item,key,parse_verse(value)))
-        if (addresses and all(ref[0]==1 and start[1]<=ref[1]<=end[1]
-                              for _,_,ref in addresses)):
+        wrong_chapters={ref[0] for _,_,ref in addresses}
+        if (addresses and len(wrong_chapters)==1 and start[0] not in wrong_chapters
+                and all(start[1]<=ref[1]<=end[1] for _,_,ref in addresses)):
             for item,key,ref in addresses:
                 item[key]=f'{start[0]}:{ref[1]}'
 
@@ -648,7 +503,7 @@ def store_structure(db, tid, row, data, response_id,source_verses=None,preserve_
                 db.execute('INSERT INTO note_verses VALUES (?,?,?,?)',(note_id,row['book'],chapter,verse))
         db.execute('UPDATE translations SET status=?,structure_response_id=?,error=NULL,updated_at=? WHERE id=?',
                    ('complete',response_id,utc(),tid))
-        cleanup_superseded_incomplete(db)
+        cleanup_incomplete_for_completed_units(db)
 
 
 def run(args):
@@ -684,20 +539,17 @@ def run(args):
     if args.dry_run:
         for row,sources,prompt in jobs:
             print(f'\n=== {row["reference"]} ===\n{prompt}\n')
-        print('Dry run: no API requests and no database writes.')
+        print('Dry run: no model requests and no database writes.')
         return
-    plan_client=None; plan_model=None
-    if args.backend=='chatgpt-plan':
-        if not args.chatgpt_profile:raise ValueError('--chatgpt-profile is required for the ChatGPT plan backend')
-        plan_client=ChatGPTPlan(args.chatgpt_profile)
-        available=plan_client.models()
-        if not available:raise RuntimeError('No ChatGPT model is available for this account.')
-        plan_model=available[0]
-        if args.index_model and args.index_model not in available:
-            raise RuntimeError(f'Indexing model {args.index_model!r} is not available for this ChatGPT account.')
+    if not args.chatgpt_profile:raise ValueError('--chatgpt-profile is required')
+    plan_client=ChatGPTPlan(args.chatgpt_profile)
+    available=plan_client.models()
+    if not available:raise RuntimeError('No ChatGPT model is available for this account.')
+    plan_model=available[0]
+    if args.index_model and args.index_model not in available:
+        raise RuntimeError(f'Indexing model {args.index_model!r} is not available for this ChatGPT account.')
     db=db_open(args.db)
-    stored_model=(f'codex/{args.codex_model or "default"}' if args.backend=='codex' else
-                  f'chatgpt-plan/{plan_model}' if args.backend=='chatgpt-plan' else args.model)
+    stored_model=f'chatgpt-plan/{plan_model}'
     queued=[]
     if args.reindex_id is not None:
         if len(jobs)!=1:raise ValueError('--reindex-id requires exactly one translation unit')
@@ -721,9 +573,7 @@ def run(args):
     if not queued:
         print('All requested units are already complete.')
         return
-    key=api_key() if args.backend=='api' else None
-    provider='Codex CLI' if args.backend=='codex' else 'ChatGPT plan' if args.backend=='chatgpt-plan' else 'OpenAI API'
-    print(f'Queued {len(queued)} {provider} jobs. Results saved immediately to {args.db}')
+    print(f'Queued {len(queued)} ChatGPT plan jobs. Results saved immediately to {args.db}')
     for i,(tid,row,prompt) in enumerate(queued,1):
         ref=row['reference']
         print(f'[{i}/{len(queued)}] {ref}',flush=True)
@@ -731,58 +581,25 @@ def run(args):
             stored=db.execute('SELECT raw_translation,status FROM translations WHERE id=?',(tid,)).fetchone()
             existing=stored[0] if stored and stored[1]!='translation_incomplete' else None
             response_stage='translation'
-            structure=None
             index_response_text=None
             if not existing:
-                if args.backend=='codex':
-                    response=parse_codex_json(codex_exec(
-                        codex_translation_prompt(row,prompt),codex_translation_schema(),
-                        model=args.codex_model,reasoning_effort=args.reasoning_effort))
-                    raw=response.get('translation','').strip()
-                    if not raw:raise ValueError('Codex returned an empty translation')
-                    structure={'segments':response.get('segments'),'notes':response.get('notes')}
-                elif args.backend=='chatgpt-plan':
-                    raw=plan_client.response({'model':plan_model,'reasoning':{'effort':args.reasoning_effort},
-                        'input':[{'role':'user','content':prompt}]})
-                    structure=None
-                else:
-                    response=call_api(key,{'model':args.model,'reasoning':{'effort':args.reasoning_effort},'instructions':SYSTEM_NOTE,'input':prompt,'store':False})
-                    raw=output_text(response)
-                    structure=None
+                raw=plan_client.response({'model':plan_model,'reasoning':{'effort':args.reasoning_effort},
+                    'input':[{'role':'user','content':prompt}]})
                 with db:
                     db.execute('UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=NULL,updated_at=? WHERE id=?',
-                               (raw,response.get('id') if args.backend=='api' else None,'translated',utc(),tid))
+                               (raw,None,'translated',utc(),tid))
                 print(f'  Translation stored ({len(raw)} characters)')
             else: raw=existing
             if args.no_index:
                 print('  Index pass disabled; raw translation preserved')
                 continue
             response_stage='index'
-            if args.backend=='codex':
-                if structure is None:
-                    index_response_text=codex_exec(
-                        index_prompt(row,raw),schema(),model=args.index_model or args.codex_model,
-                        reasoning_effort=args.index_reasoning_effort or args.reasoning_effort)
-                    structure=parse_codex_json(index_response_text)
-                data=structure
-                validate_structure(data,row,corpora[row['book']][0])
-                if compact(' '.join(s.get('text','') for s in data['segments']))!=compact(raw):
-                    raise ValueError('Codex segments do not reproduce the complete translation text')
-                response_id=None
-            elif args.backend=='chatgpt-plan':
-                payload={'model':args.index_model or plan_model,
-                         'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},
-                         'input':[{'role':'user','content':index_prompt(row,raw)}],
-                         'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}}
-                index_response_text=plan_client.response(payload)
-                data=json.loads(index_response_text);response_id=None
-            else:
-                resp=call_api(key,{'model':args.index_model or args.model,
-                                   'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},'input':index_prompt(row,raw),
-                                   'store':False,'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}})
-                index_response_text=output_text(resp)
-                data=json.loads(index_response_text)
-                response_id=resp.get('id')
+            payload={'model':args.index_model or plan_model,
+                     'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},
+                     'input':[{'role':'user','content':index_prompt(row,raw)}],
+                     'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}}
+            index_response_text=plan_client.response(payload)
+            data=json.loads(index_response_text);response_id=None
             if index_response_text is None:
                 index_response_text=json.dumps(data,ensure_ascii=False,indent=2)
             with db:
@@ -801,14 +618,6 @@ def run(args):
             print(f'  [incomplete response] {msg}',file=sys.stderr)
             if e.partial_text:print(f'  Partial text preserved ({len(e.partial_text)} characters)')
             if args.stop_on_error:raise
-        except ApiQuotaError as e:
-            # Preserve any already-translated text and all queued units for resumption.
-            with db:
-                db.execute('UPDATE translations SET error=?,updated_at=? WHERE id=?',
-                           (str(e)[:3000],utc(),tid))
-            print(f'  [quota / billing limit] {e}',file=sys.stderr)
-            print('Stopping now: repeated retries will not resolve a billing or quota limit.',file=sys.stderr)
-            break
         except (RuntimeError,ValueError,KeyError,json.JSONDecodeError) as e:
             msg=str(e)
             with db:
@@ -859,10 +668,9 @@ def main(argv=None,raise_errors=False):
     p=argparse.ArgumentParser(description='Translate a units_*.csv into resumable verse-indexed SQLite data.')
     p.add_argument('csv',type=Path,nargs='?',help='Input units_<book>.csv')
     p.add_argument('--db',type=Path,default=Path('translations.sqlite'))
-    p.add_argument('--backend',choices=('codex','api','chatgpt-plan'),default='codex',help='Model access method (default: codex)')
-    p.add_argument('--chatgpt-profile',type=Path,help='Profile file for sign-in with ChatGPT plan')
-    p.add_argument('--codex-model',help='Optional model override for the Codex CLI backend (uses your CLI default if omitted)')
-    p.add_argument('--model',default=DEFAULT_MODEL,help=f'OpenAI API model when --backend api (default: {DEFAULT_MODEL})')
+    p.add_argument('--chatgpt-profile',type=Path,
+                   default=Path(__file__).resolve().parent/'scripture_app_data'/'chatgpt_profile.json',
+                   help='Profile file for sign-in with ChatGPT plan')
     p.add_argument('--index-model',help='Optional different model for the verse/note indexing pass')
     p.add_argument('--reasoning-effort', choices=('minimal','low','medium','high'), default=DEFAULT_REASONING_EFFORT,
                    help=f'Reasoning effort (default: {DEFAULT_REASONING_EFFORT})')
@@ -873,7 +681,7 @@ def main(argv=None,raise_errors=False):
     p.add_argument('--sources',help='Explicit original-language editions for a noncanonical work')
     p.add_argument('--book',help='Override CSV book field (e.g. for a custom original-language work)')
     p.add_argument('--limit',type=int,help='Process at most this many COMPLETE input units')
-    p.add_argument('--dry-run',action='store_true',help='Print translation prompts; no API calls and no DB writes')
+    p.add_argument('--dry-run',action='store_true',help='Print translation prompts; no model requests and no DB writes')
     p.add_argument('--no-index',action='store_true',help='Only store full responses, skip verse/note indexing')
     p.add_argument('--force',action='store_true',help='Regenerate completed rows and replace old translations')
     p.add_argument('--reindex-id',type=int,help='Re-index one stored raw translation without requesting a new translation')
@@ -882,8 +690,6 @@ def main(argv=None,raise_errors=False):
     p.add_argument('--delay',type=float,default=0.0,help='Delay in seconds between units')
     p.add_argument('--lookup',metavar='CHAPTER:VERSE',help='Show translations covering a verse in --db')
     args=p.parse_args(argv)
-    if args.backend=='api' and args.codex_model:
-        p.error('--codex-model can only be used with --backend codex')
     try:
         if args.lookup:
             if not args.book:p.error('--lookup requires --book')
