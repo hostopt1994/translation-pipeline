@@ -1,0 +1,312 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ezekiel 6 · Reader</title><style>
+body{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc(24px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));padding:0 18px;height:calc(100vh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100dvh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}
+h1,h2,h3{color:#294737}.bar,.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+form,.panel{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}select,button{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}
+button{background:#294737;color:white}.reader-header{flex:0 0 auto;gap:8px}.reader-header h1{font-size:2em;line-height:1.15;margin:0}.reader-header>a{font-size:.86em;white-space:nowrap}
+.reader-navigation{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}
+.reader-navigation a,.reader-navigation .nav-placeholder{font-size:.84em;white-space:nowrap;text-decoration:none}.reader-navigation .nav-placeholder{opacity:.38;cursor:default}
+.reader-reference-entry{display:flex;align-items:center;gap:4px;min-width:0;width:100%}
+.reader-navigation input{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}.reader-navigation button{flex:0 0 auto;padding:5px 9px;font-size:.84em}
+.reader-navigation .contents-button{background:#fff;color:#294737}.contents-dialog{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}
+.contents-dialog::backdrop{background:#17231dcc}.contents-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.contents-heading h2{margin:0;color:#294737}
+.contents-heading .contents-close{background:#f7f6f0;color:#294737}.contents-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}
+.contents-groups h3{font-size:1em;margin:.3em 0}.contents-groups ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px}
+.contents-groups a{color:#294737;text-decoration:none}.contents-groups a:hover{text-decoration:underline}
+.reader-grid{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}
+.panel{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}.unit-heading{margin:0 0 .35em}.unit-heading p{margin:0}.unit-heading strong{font-style:italic;font-weight:400}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{font-weight:400}.footnote-ref,.footnote-ref a{font-style:normal;font-weight:400;white-space:nowrap}.verse-row{scroll-margin-top:8px}.verse-row p{display:inline;margin:0}.verse-row p+p{display:block;margin-top:.35em}.verse-ref{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em;cursor:pointer;border-radius:2px}.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{background:#e7eee6;outline:2px solid #91a988;outline-offset:2px}
+.psalm-stanza{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}.psalm-stanza span[lang="he"]{font-size:1.3em;font-weight:700}
+.reader-notes{scroll-behavior:smooth}.footnote{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}.footnote:last-child{border-bottom:0;padding-bottom:0}.footnote p{margin:.2em 0}.footnote:last-child p:last-child{margin-bottom:0}.footnote strong em,.footnote em strong{font-style:normal}.footnote:target{background:#f2f5ef}
+.verse-row,.unit-heading,.footnote{user-select:text;-webkit-user-select:text}
+.reader-note-mark{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:#125f5b;font-size:.78em;font-weight:600;line-height:0;cursor:pointer}
+.reader-note-dialog{position:fixed;inset: max(18px,env(safe-area-inset-top,0px)) 0 auto;margin:0 auto;width:min(560px,calc(100vw - 32px));max-height:48dvh;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:16px;background:#fff;color:#242820;box-shadow:0 18px 60px #0005}
+.reader-note-dialog::backdrop{background:#17231d88}.reader-note-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.reader-note-heading h2{font-size:1.15em;margin:0;color:#294737}.reader-note-close{background:#f7f6f0;color:#294737;padding:5px 9px}
+.reader-note-dialog textarea{display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:25dvh;margin:12px 0;resize:vertical;font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#242820}
+.reader-note-display{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}.reader-note-actions{display:flex;gap:8px;flex-wrap:wrap}.reader-note-actions button{padding:6px 10px;font-size:.86em}.reader-note-actions #reader-note-delete{background:#7b3d36}
+@media (orientation:portrait){body{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}.reader-navigation{gap:5px}.reader-navigation a,.reader-navigation .nav-placeholder{font-size:.74em}.reader-navigation input{font-size:.78em;padding:5px}.reader-navigation button{font-size:.78em;padding:5px 7px}.contents-groups{grid-template-columns:minmax(0,1fr)}.contents-groups ul{grid-template-columns:repeat(2,minmax(0,1fr))}.reader-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}
+
+:root{color-scheme:light;--reader-page:#ecefee;--reader-surface:#fff;--reader-surface-soft:#f7faf9;--reader-ink:#202724;--reader-muted:#52615d;--reader-accent:#167b76;--reader-accent-strong:#125f5b;--reader-accent-soft:#edf1ef;--reader-border:#dbe3e0;--reader-focus:#51a69f}
+body{background:var(--reader-page);color:var(--reader-ink)}
+h1,h2,h3{color:var(--reader-accent-strong)}
+form,.panel{background:var(--reader-surface);border-color:var(--reader-border);border-radius:16px;box-shadow:0 2px 10px #1d39320a}
+.reader-navigation{box-shadow:none}
+button{background:var(--reader-accent);border-color:var(--reader-accent);color:#fff;border-radius:9px;cursor:pointer}
+button:hover{background:var(--reader-accent-strong);border-color:var(--reader-accent-strong)}
+.reader-navigation a,.reader-navigation .nav-placeholder{color:var(--reader-muted)}
+.reader-navigation input{border-color:var(--reader-border);border-radius:9px;color:var(--reader-ink)}
+.reader-navigation input:focus-visible{outline:2px solid var(--reader-focus);outline-offset:1px}
+.reader-navigation .contents-button{background:var(--reader-surface);color:var(--reader-accent-strong);border-color:var(--reader-border)}
+.contents-dialog,.reader-note-dialog{background:var(--reader-surface);border-color:var(--reader-border);color:var(--reader-ink)}
+.contents-heading .contents-close,.reader-note-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong);border-color:var(--reader-border)}
+.contents-groups a{color:var(--reader-accent-strong)}
+.reader-grid{gap:16px}
+.panel[aria-label="Chapter text"]{padding:20px 22px}
+.reader-notes{background:var(--reader-surface-soft)}
+.verse-row{font-family:system-ui,sans-serif;font-size:1.08em;line-height:1.72;color:var(--reader-ink)}
+.verse-ref,.footnote-ref,.footnote-ref a{color:var(--reader-accent-strong)}
+.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{background:var(--reader-accent-soft);outline-color:var(--reader-focus)}
+.psalm-stanza{border-color:var(--reader-border);background:var(--reader-surface-soft);color:var(--reader-accent-strong)}
+.footnote{border-color:var(--reader-border);color:var(--reader-ink)}
+.footnote:target{background:var(--reader-accent-soft)}
+.reader-note-mark{background:transparent;color:var(--reader-accent-strong);border-radius:0;font-weight:600}
+.reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
+.reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-personal-note-reference{color:var(--reader-muted);font-size:.82em;font-weight:600;white-space:nowrap}
+.reader-note-dialog textarea{border-color:var(--reader-border);border-radius:10px;color:var(--reader-ink)}
+@media (orientation:portrait){.reader-grid{gap:10px}.panel[aria-label="Chapter text"]{padding:15px 14px}}
+
+/* Clear Modern controls and quiet footnote markers */
+.reader-navigation>a,.reader-navigation>.nav-placeholder{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:4px 10px;border:1px solid var(--reader-border);border-radius:9px;background:var(--reader-surface);color:var(--reader-accent-strong);font-weight:600;text-decoration:none;box-shadow:0 1px 3px #1d39320a}
+.reader-navigation>a:hover,.reader-navigation>a:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
+.reader-navigation>.nav-placeholder{opacity:.48;box-shadow:none}
+.footnote-ref{line-height:0}
+.footnote-ref a{display:inline;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;text-align:start;text-decoration:none;white-space:nowrap}
+.footnote-ref a:hover,.footnote>a[id^="reader-note-ref-"]:hover{background:transparent;color:var(--reader-accent-strong);text-decoration:underline;text-decoration-thickness:1px}
+.footnote-ref a:focus-visible,.footnote>a[id^="reader-note-ref-"]:focus-visible{background:transparent;color:var(--reader-accent-strong);outline:2px solid var(--reader-focus);outline-offset:2px;border-radius:2px}
+.footnote>a[id^="reader-note-ref-"]{display:inline;margin-right:.35em;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.86em;font-weight:600;text-align:start;text-decoration:none;vertical-align:baseline}
+.reader-note-mark{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;cursor:pointer}
+.reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
+.reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-personal-footnote strong em,.reader-personal-footnote em strong{font-style:italic}
+.reader-personal-note-icon{color:var(--reader-accent);font-size:.9em;margin-right:.4em;text-decoration:none}
+.reader-personal-note-icon:hover{text-decoration:underline}
+.reader-note-format-tools{display:flex;gap:6px;margin:10px 0 2px}
+.reader-note-format-tools button{min-width:38px;min-height:34px;padding:4px 9px;background:var(--reader-surface-soft);border-color:var(--reader-border);color:var(--reader-accent-strong)}
+.reader-note-format-tools button:hover,.reader-note-format-tools button:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
+.reader-note-format-tools button[aria-pressed="true"]{background:var(--reader-accent-soft);border-color:var(--reader-accent);box-shadow:inset 0 0 0 1px var(--reader-accent);color:var(--reader-accent-strong)}
+@media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder{min-height:30px;padding:3px 6px}}
+</style><header class="bar reader-header"><h1>Ezekiel 6</h1></header>
+<form class="nav reader-navigation" method="get" action="#"><a href="5.html">← Previous</a><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="Ezek 6" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div><button class="contents-button" id="reader-contents-open" type="button" aria-haspopup="dialog" aria-controls="reader-contents-dialog">Contents</button><a href="7.html">Next →</a></form>
+<main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="verse-row" data-verse="6:1" data-end-verse="6:1"><p><sup class="verse-ref">1</sup> Yahweh’s message came to me:</p></div><div class="verse-row" data-verse="6:2" data-end-verse="6:2"><p><sup class="verse-ref">2</sup> “Human being,&#8288;<sup class="footnote-ref"><a href="#reader-note-5032-1" id="reader-note-ref-5032-1-1">1</a></sup> turn toward the mountains of Israel and speak a message from me to them.</p></div><div class="verse-row" data-verse="6:3" data-end-verse="6:3"><p><sup class="verse-ref">3</sup> “Say, ‘Mountains of Israel, hear the message of the Sovereign Yahweh. This is what the Sovereign Yahweh says to the mountains and hills, to the ravines and valleys: I am bringing the sword against you, and I will destroy your hilltop worship sites.&#8288;<sup class="footnote-ref"><a href="#reader-note-5032-2" id="reader-note-ref-5032-2-1">2</a></sup></p></div><div class="verse-row" data-verse="6:4" data-end-verse="6:4"><p><sup class="verse-ref">4</sup> “‘Your altars will be devastated, your incense stands&#8288;<sup class="footnote-ref"><a href="#reader-note-5032-3" id="reader-note-ref-5032-3-1">3</a></sup> will be broken, and I will make your people fall dead in front of your idols.&#8288;<sup class="footnote-ref"><a href="#reader-note-5032-4" id="reader-note-ref-5032-4-1">4</a></sup></p></div><div class="verse-row" data-verse="6:5" data-end-verse="6:5"><p><sup class="verse-ref">5</sup> “‘I will lay the bodies of the people of Israel in front of their idols and scatter your bones around your altars.</p></div><div class="verse-row" data-verse="6:6" data-end-verse="6:6"><p><sup class="verse-ref">6</sup> “‘Everywhere you live, the towns will be ruined and the hilltop worship sites devastated. Your altars will be ruined and left desolate, your idols broken and put out of use, your incense stands cut down, and the things you have made wiped out.</p></div><div class="verse-row" data-verse="6:7" data-end-verse="6:7"><p><sup class="verse-ref">7</sup> “‘People will fall dead among you, and you will know that I am Yahweh.</p></div><div class="verse-row" data-verse="6:8" data-end-verse="6:8"><p><sup class="verse-ref">8</sup> “‘Yet I will leave some of you alive: when you are scattered through other lands, some of you will escape the sword among the nations.</p></div><div class="verse-row" data-verse="6:9" data-end-verse="6:9"><p><sup class="verse-ref">9</sup> “‘There, among the nations where they have been taken captive, those who escape will remember me. I have been hurt by their unfaithful hearts,&#8288;<sup class="footnote-ref"><a href="#reader-note-5032-5" id="reader-note-ref-5032-5-1">5</a></sup> which turned away from me, and by their eyes, which pursued their idols with the desire of an unfaithful lover. They will loathe themselves for the evils they have done, for all their detestable practices.</p></div><div class="verse-row" data-verse="6:10" data-end-verse="6:10"><p><sup class="verse-ref">10</sup> “‘They will know that I am Yahweh and that I did not speak without reason when I said I would bring this disaster on them.’”</p></div><div class="verse-row" data-verse="6:11" data-end-verse="6:11"><p><sup class="verse-ref">11</sup> This is what the Sovereign Yahweh says: “Clap your hands, stamp your foot, and cry out, ‘Alas!’&#8288;<sup class="footnote-ref"><a href="#reader-note-5033-1" id="reader-note-ref-5033-1-1">6</a></sup> over all the wicked and detestable things the people of Israel have done, because they will die by the sword, by famine, and by deadly disease.</p></div><div class="verse-row" data-verse="6:12" data-end-verse="6:12"><p><sup class="verse-ref">12</sup> “Those who are far away will die of disease; those who are near will fall by the sword; and those who remain, trapped under siege, will die of famine. In this way I will spend my fury on them until it is exhausted.</p></div><div class="verse-row" data-verse="6:13" data-end-verse="6:13"><p><sup class="verse-ref">13</sup> “Then you will know that I am Yahweh, when their dead lie among their idols,&#8288;<sup class="footnote-ref"><a href="#reader-note-5033-2" id="reader-note-ref-5033-2-1">7</a></sup> around their altars: on every high hill, on all the mountaintops, under every flourishing tree and every leafy oak—the places where they offered pleasing aromas&#8288;<sup class="footnote-ref"><a href="#reader-note-5033-3" id="reader-note-ref-5033-3-1">8</a></sup> to all their idols.</p></div><div class="verse-row" data-verse="6:14" data-end-verse="6:14"><p><sup class="verse-ref">14</sup> “I will stretch out my hand against them and make the land desolate and devastated, from the wilderness of Diblath&#8288;<sup class="footnote-ref"><a href="#reader-note-5033-4" id="reader-note-ref-5033-4-1">9</a></sup> onward, wherever they live. Then they will know that I am Yahweh.”</p></div></section>
+<aside class="panel reader-notes" aria-label="Notes"><div class="footnote" data-verse="6:2" id="reader-note-5032-1"><a href="#reader-note-ref-5032-1-1" id="reader-note-ref-5032-1">1.</a> <strong>Human being</strong> <p>The form of address emphasizes the speaker’s human identity.</p></div><div class="footnote" data-verse="6:3" id="reader-note-5032-2"><a href="#reader-note-ref-5032-2-1" id="reader-note-ref-5032-2">2.</a> <strong>Hilltop worship sites</strong> <p>Places used for worship, often on elevated ground, where altars and other religious objects could be set up.</p></div><div class="footnote" data-verse="6:4" id="reader-note-5032-3"><a href="#reader-note-ref-5032-3-1" id="reader-note-ref-5032-3">3.</a> <strong>Incense stands</strong> <p>The precise nature of these objects is uncertain; they were associated with the worship practices condemned here.</p></div><div class="footnote" data-verse="6:4" id="reader-note-5032-4"><a href="#reader-note-ref-5032-4-1" id="reader-note-ref-5032-4">4.</a> <strong>Idols</strong> <p>The Hebrew word is a contemptuous term for objects of worship.</p></div><div class="footnote" data-verse="6:9" id="reader-note-5032-5"><a href="#reader-note-ref-5032-5-1" id="reader-note-ref-5032-5">5.</a> <strong>Unfaithful hearts</strong> <p>The Hebrew uses the imagery of sexual unfaithfulness for turning away from Yahweh to pursue other objects of worship. Here “heart” refers to the inner life, including desires and intentions.</p></div><div class="footnote" data-verse="6:11" id="reader-note-5033-1"><a href="#reader-note-ref-5033-1-1" id="reader-note-ref-5033-1">6.</a> <strong>Alas!</strong> <p>The Hebrew exclamation can express distress or dismay; the clapping and stamping reinforce the emotional force of the gesture.</p></div><div class="footnote" data-verse="6:13" id="reader-note-5033-2"><a href="#reader-note-ref-5033-2-1" id="reader-note-ref-5033-2">7.</a> <strong>idols</strong> <p>The Hebrew term is a deliberately contemptuous word for objects of worship.</p></div><div class="footnote" data-verse="6:13" id="reader-note-5033-3"><a href="#reader-note-ref-5033-3-1" id="reader-note-ref-5033-3">8.</a> <strong>pleasing aromas</strong> <p>This refers to the smell of offerings presented in worship, understood as pleasing to the beings receiving them.</p></div><div class="footnote" data-verse="6:14" id="reader-note-5033-4"><a href="#reader-note-ref-5033-4-1" id="reader-note-ref-5033-4">9.</a> <strong>the wilderness of Diblath</strong> <p>The geographical reference is uncertain; the Hebrew wording does not make the location or extent of the area clear.</p></div></aside></main><dialog id="reader-contents-dialog" class="contents-dialog" aria-labelledby="reader-contents-title">
+<header class="contents-heading"><h2 id="reader-contents-title">Contents</h2><button type="button" class="contents-close" aria-label="Close contents">Close</button></header>
+<div class="contents-groups"><section><h3>Torah</h3><ul><li><a href="../Gen/1.html">Genesis</a></li><li><a href="../Exod/1.html">Exodus</a></li><li><a href="../Lev/1.html">Leviticus</a></li><li><a href="../Num/1.html">Numbers</a></li><li><a href="../Deut/1.html">Deuteronomy</a></li></ul></section><section><h3>Prophets</h3><ul><li><a href="../Josh/1.html">Joshua</a></li><li><a href="../Judg/1.html">Judges</a></li><li><a href="../1Sam/1.html">1 Samuel</a></li><li><a href="../2Sam/1.html">2 Samuel</a></li><li><a href="../1Kgs/1.html">1 Kings</a></li><li><a href="../2Kgs/1.html">2 Kings</a></li><li><a href="../Isa/1.html">Isaiah</a></li><li><a href="../Jer/1.html">Jeremiah</a></li><li><a href="1.html">Ezekiel</a></li></ul></section><section><h3>Writings</h3><ul><li><a href="../Ruth/1.html">Ruth</a></li><li><a href="../1Chr/1.html">1 Chronicles</a></li><li><a href="../2Chr/1.html">2 Chronicles</a></li><li><a href="../Ezra/1.html">Ezra</a></li><li><a href="../Neh/1.html">Nehemiah</a></li><li><a href="../Esth/1.html">Esther</a></li><li><a href="../Job/1.html">Job</a></li><li><a href="../Ps/1.html">Psalms</a></li><li><a href="../Prov/1.html">Proverbs</a></li><li><a href="../Eccl/1.html">Ecclesiastes</a></li><li><a href="../Song/1.html">Song of Solomon</a></li><li><a href="../Lam/1.html">Lamentations</a></li></ul></section><section><h3>New Testament Documents and Letters</h3><ul><li><a href="../Matt/1.html">Matthew</a></li><li><a href="../Mark/1.html">Mark</a></li><li><a href="../Luke/1.html">Luke</a></li><li><a href="../John/1.html">John</a></li><li><a href="../Acts/1.html">Acts</a></li></ul></section></div></dialog>
+<script>
+(()=>{
+ const reading=document.querySelector('[aria-label="Chapter text"]');
+ const referenceInput=document.querySelector('.reader-reference-entry input');
+ referenceInput.addEventListener('focus',()=>referenceInput.select());
+ const contentsDialog=document.getElementById('reader-contents-dialog');
+ document.getElementById('reader-contents-open').addEventListener('click',()=>contentsDialog.showModal());
+ contentsDialog.querySelector('.contents-close').addEventListener('click',()=>contentsDialog.close());
+ contentsDialog.addEventListener('click',event=>{if(event.target===contentsDialog)contentsDialog.close();});
+ const notePane=document.querySelector('.reader-notes');
+ const verses=[...reading.querySelectorAll('.verse-row[data-verse]')];
+ const initialVerse=null;
+ let current=null,frame=0;
+ function syncNotes(){
+   frame=0;if(!verses.length)return;
+   const noteList=[...notePane.querySelectorAll('.footnote[data-verse]')];if(!noteList.length)return;
+   const top=reading.getBoundingClientRect().top+reading.clientTop;
+   const row=verses.find(item=>item.getBoundingClientRect().bottom>top+1)||verses[verses.length-1];
+   const [chapterNo,verseNo]=row.dataset.verse.split(':').map(Number);
+   let target=noteList.find(item=>{const [c,v]=item.dataset.verse.split(':').map(Number);return c===chapterNo&&v>=verseNo;});
+   if(!target){for(const item of noteList){const [c,v]=item.dataset.verse.split(':').map(Number);if(c===chapterNo&&v<=verseNo)target=item;}}
+   if(target&&target!==current){current=target;notePane.scrollTop+=target.getBoundingClientRect().top-(notePane.getBoundingClientRect().top+notePane.clientTop);}
+ }
+ reading.addEventListener('scroll',()=>{if(!frame)frame=requestAnimationFrame(syncNotes);},{passive:true});
+ window.addEventListener('resize',syncNotes,{passive:true});
+ window.addEventListener('reader-notes-updated',()=>{current=null;syncNotes();});
+ if(initialVerse!==null){const row=verses.find(item=>{const [c,v]=item.dataset.verse.split(':').map(Number);const [ec,ev]=(item.dataset.endVerse||item.dataset.verse).split(':').map(Number);return (c<6||(c===6&&v<=initialVerse))&&(ec>6||(ec===6&&ev>=initialVerse));});if(row)reading.scrollTop+=row.getBoundingClientRect().top-(reading.getBoundingClientRect().top+reading.clientTop);}
+ syncNotes();
+})();
+</script><dialog id="reader-note-dialog" class="reader-note-dialog" aria-labelledby="reader-note-title">
+<header class="reader-note-heading"><h2 id="reader-note-title">Add note</h2><button type="button" class="reader-note-close" aria-label="Close note">Close</button></header>
+<div class="reader-note-format-tools" role="toolbar" aria-label="Text formatting"><button type="button" id="reader-note-bold" aria-label="Bold" title="Bold" aria-pressed="false"><strong>B</strong></button><button type="button" id="reader-note-italic" aria-label="Italic" title="Italic" aria-pressed="false"><em>I</em></button></div>
+<textarea id="reader-note-input" aria-label="Note text" placeholder="Write a note about this verse span"></textarea>
+<div class="reader-note-actions"><button type="button" id="reader-note-save">Save note</button><button type="button" id="reader-note-delete" hidden>Delete</button></div>
+</dialog><script>(()=>{
+ const book="Ezek",storageKey='scripture-reader-span-notes-v1';
+ try{localStorage.removeItem('scripture-reader-notes-v1');}catch(_){}
+ const dialog=document.getElementById('reader-note-dialog'),title=document.getElementById('reader-note-title');
+ const input=document.getElementById('reader-note-input');
+ const saveButton=document.getElementById('reader-note-save');
+ const deleteButton=document.getElementById('reader-note-delete');
+ const boldButton=document.getElementById('reader-note-bold'),italicButton=document.getElementById('reader-note-italic');
+ const reading=document.querySelector('[aria-label="Chapter text"]'),notePane=document.querySelector('.reader-notes');
+ let editingKey=null;
+ function readNotes(){try{const value=JSON.parse(localStorage.getItem(storageKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}catch(_){return {};}}
+ function writeNotes(notes){try{localStorage.setItem(storageKey,JSON.stringify(notes));return true;}catch(_){return false;}}
+ function spanKey(row){return `${book}|${row.dataset.verse}-${row.dataset.endVerse||row.dataset.verse}`;}
+ function spanLabel(row){const first=row.dataset.verse,last=row.dataset.endVerse||first;return first===last?first:`${first}–${last}`;}
+ function showDialog(){if(!dialog.open)dialog.showModal();}
+ function markerAt(value,index){
+   const rest=value.slice(index);
+   if(rest.startsWith('******'))return{delimiter:'***',styles:['bold','italic'],empty:true};
+   if(rest.startsWith('****'))return{delimiter:'**',styles:['bold'],empty:true};
+   if(rest.startsWith('**')&&value.indexOf('**',index+2)<0)return{delimiter:'*',styles:['italic'],empty:true};
+   if(rest.startsWith('__')&&value.indexOf('__',index+2)<0)return{delimiter:'_',styles:['italic'],empty:true};
+   if(rest.startsWith('***'))return{delimiter:'***',styles:['bold','italic']};
+   if(rest.startsWith('___'))return{delimiter:'___',styles:['bold','italic']};
+   if(rest.startsWith('**'))return{delimiter:'**',styles:['bold']};
+   if(rest.startsWith('__'))return{delimiter:'__',styles:['bold']};
+   if(value[index]==='*')return{delimiter:'*',styles:['italic']};
+   if(value[index]==='_')return{delimiter:'_',styles:['italic']};
+   return null;
+ }
+ function findClosing(value,delimiter,start){
+   let close=value.indexOf(delimiter,start);const marker=delimiter[0];
+   while(close>=0){
+     if(delimiter.length>=3)return close;
+     if(delimiter.length===2&&(value[close-1]===marker||value[close+delimiter.length]===marker)||
+        delimiter.length===1&&(value[close-1]===marker||value[close+delimiter.length]===marker)){
+       close=value.indexOf(delimiter,close+delimiter.length);continue;
+     }
+     return close;
+   }
+   return -1;
+ }
+ function formattingRanges(value,base=0){
+   const ranges=[];
+   for(let index=0;index<value.length;){
+     const marker=markerAt(value,index);
+     if(marker){
+       const close=marker.empty?index+marker.delimiter.length:findClosing(value,marker.delimiter,index+marker.delimiter.length);
+       if(close>=index+marker.delimiter.length){
+         const contentStart=index+marker.delimiter.length,contentEnd=close;
+         ranges.push({start:base+index,end:base+close+marker.delimiter.length,contentStart:base+contentStart,contentEnd:base+contentEnd,delimiter:marker.delimiter,styles:marker.styles});
+         ranges.push(...formattingRanges(value.slice(contentStart,contentEnd),base+contentStart));
+         index=close+marker.delimiter.length;continue;
+       }
+     }
+     index++;
+   }
+   return ranges;
+ }
+ function appendFormattedText(target,value){
+   let plainStart=0,index=0;
+   while(index<value.length){
+     const marker=markerAt(value,index);
+     if(marker){
+       const close=marker.empty?index+marker.delimiter.length:findClosing(value,marker.delimiter,index+marker.delimiter.length);
+       if(close>=index+marker.delimiter.length){
+         if(index>plainStart)target.append(document.createTextNode(value.slice(plainStart,index)));
+         const inner=value.slice(index+marker.delimiter.length,close),innerNode=document.createDocumentFragment();
+         appendFormattedText(innerNode,inner);
+         let formatted=innerNode;
+         if(marker.styles.includes('italic')){const em=document.createElement('em');em.append(formatted);formatted=em;}
+         if(marker.styles.includes('bold')){const strong=document.createElement('strong');strong.append(formatted);formatted=strong;}
+         target.append(formatted);index=close+marker.delimiter.length;plainStart=index;continue;
+       }
+     }
+     index++;
+   }
+   if(plainStart<value.length)target.append(document.createTextNode(value.slice(plainStart)));
+ }
+ function enclosingRange(style,start,end){
+   return formattingRanges(input.value).filter(range=>range.styles.includes(style)&&range.contentStart<=start&&end<=range.contentEnd)
+     .sort((left,right)=>(left.end-left.start)-(right.end-right.start))[0]||null;
+ }
+ function updateFormattingButtons(){
+   const start=input.selectionStart,end=input.selectionEnd;
+   for(const [button,style] of [[boldButton,'bold'],[italicButton,'italic']]){
+     const active=Boolean(enclosingRange(style,start,end));button.setAttribute('aria-pressed',String(active));button.classList.toggle('is-active',active);
+   }
+ }
+ function replaceFormattingRange(range,delimiter,start,end){
+   const inner=input.value.slice(range.contentStart,range.contentEnd);
+   const relativeStart=Math.max(0,start-range.contentStart),relativeEnd=Math.max(relativeStart,end-range.contentStart);
+   input.setRangeText(delimiter+inner+delimiter,range.start,range.end,'preserve');
+   const contentStart=range.start+delimiter.length;
+   input.setSelectionRange(contentStart+relativeStart,contentStart+relativeEnd);
+ }
+ function toggleFormatting(style){
+   const start=input.selectionStart,end=input.selectionEnd,selected=input.value.slice(start,end);
+   const active=enclosingRange(style,start,end);
+   if(active){
+     let remaining='';
+     if(active.styles.length===2)remaining=style==='bold'?active.delimiter[0]:active.delimiter.slice(0,2);
+     replaceFormattingRange(active,remaining,start,end);
+   }else{
+     const other=enclosingRange(style==='bold'?'italic':'bold',start,end);
+     if(other&&start===other.contentStart&&end===other.contentEnd&&other.styles.length===1){
+       replaceFormattingRange(other,other.delimiter[0].repeat(3),start,end);
+     }else{
+       const delimiter=style==='bold'?'**':other&&other.styles.includes('bold')?'_':'*';
+       input.setRangeText(delimiter+selected+delimiter,start,end,'preserve');
+       input.setSelectionRange(start+delimiter.length,start+delimiter.length+selected.length);
+     }
+   }
+   input.focus();input.dispatchEvent(new Event('input',{bubbles:true}));updateFormattingButtons();
+ }
+ function openSpanNote(row){
+   editingKey=spanKey(row);const body=readNotes()[editingKey]||'';
+   title.textContent=`Add note · ${spanLabel(row)}`;input.value=body;input.setCustomValidity('');
+   saveButton.textContent=body?'Save changes':'Save note';deleteButton.hidden=!body;
+   showDialog();input.focus();updateFormattingButtons();
+ }
+ function renderNotes(){
+   document.querySelectorAll('.reader-note-mark').forEach(mark=>mark.remove());
+   notePane.querySelectorAll('.reader-personal-footnote').forEach(note=>note.remove());
+   const notes=readNotes();
+   const entries=[];
+   for(const note of notePane.querySelectorAll('.footnote')){
+     const marker=[...reading.querySelectorAll('.footnote-ref a')].find(link=>link.getAttribute('href')===`#${note.id}`);
+     entries.push({item:note,marker,number:note.querySelector('a[id^="reader-note-ref-"]')});
+   }
+   let ordinal=0;
+   for(const row of reading.querySelectorAll('.verse-row[data-verse]')){
+     const reference=row.querySelector('.verse-ref');if(!reference)continue;
+     reference.setAttribute('role','button');reference.setAttribute('tabindex','0');
+     reference.setAttribute('aria-label',`Add or view personal note for ${spanLabel(row)}`);
+     reference.title='Add or view personal note';
+     reference.onclick=()=>openSpanNote(row);
+     reference.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openSpanNote(row);}};
+     if(!notes[spanKey(row)])continue;
+     const markerId=`reader-personal-marker-${ordinal++}`;
+     const marker=document.createElement('button');marker.type='button';marker.id=markerId;marker.className='reader-note-mark';marker.textContent='✎';marker.title=`Open personal note for ${spanLabel(row)}`;marker.setAttribute('aria-label',`Open personal note for ${spanLabel(row)}`);
+     marker.addEventListener('click',()=>openSpanNote(row));reference.insertAdjacentElement('afterend',marker);
+     const item=document.createElement('div');item.className='footnote reader-personal-footnote';item.dataset.verse=row.dataset.verse;item.dataset.endVerse=row.dataset.endVerse||row.dataset.verse;
+     const icon=document.createElement('a');icon.id=`reader-personal-note-ref-${ordinal}`;icon.className='reader-personal-note-icon';icon.href=`#${markerId}`;icon.textContent='✎';icon.setAttribute('aria-label',`Personal note for ${spanLabel(row)}`);icon.addEventListener('click',event=>{event.preventDefault();openSpanNote(row);});
+     const body=document.createElement('p');body.className='reader-personal-note-text';const verseLabel=document.createElement('span');verseLabel.className='reader-personal-note-reference';verseLabel.textContent=spanLabel(row);const text=document.createElement('span');appendFormattedText(text,notes[spanKey(row)]);body.append(icon,document.createTextNode(' '),verseLabel,document.createTextNode(' '),text);
+     item.append(body);entries.push({item,marker,personal:true});
+   }
+   entries.sort((left,right)=>{
+     if(!left.marker&&!right.marker)return 0;
+     if(!left.marker)return 1;if(!right.marker)return -1;
+     const relation=left.marker.compareDocumentPosition(right.marker);
+     if(relation&Node.DOCUMENT_POSITION_FOLLOWING)return -1;
+     if(relation&Node.DOCUMENT_POSITION_PRECEDING)return 1;
+     return 0;
+   });
+   const emptyMessage=[...notePane.children].find(item=>item.tagName==='P'&&item.textContent==='No notes for this chapter.');
+   if(entries.length&&emptyMessage)emptyMessage.remove();
+   let builtInNumber=0;
+   entries.forEach(entry=>{
+     if(entry.personal){notePane.appendChild(entry.item);return;}
+     const displayNumber=String(++builtInNumber);
+     if(entry.number)entry.number.textContent=`${displayNumber}.`;
+     for(const link of reading.querySelectorAll('.footnote-ref a'))if(link.getAttribute('href')===`#${entry.item.id}`)link.textContent=displayNumber;
+     notePane.appendChild(entry.item);
+   });
+   if(!entries.length&&!emptyMessage){const empty=document.createElement('p');empty.textContent='No notes for this chapter.';notePane.appendChild(empty);}
+   window.dispatchEvent(new Event('reader-notes-updated'));
+ }
+ dialog.querySelector('.reader-note-close').addEventListener('click',()=>dialog.close());
+ boldButton.addEventListener('mousedown',event=>event.preventDefault());
+ italicButton.addEventListener('mousedown',event=>event.preventDefault());
+ boldButton.addEventListener('click',()=>toggleFormatting('bold'));
+ italicButton.addEventListener('click',()=>toggleFormatting('italic'));
+ input.addEventListener('input',()=>{input.setCustomValidity('');updateFormattingButtons();});
+ input.addEventListener('select',updateFormattingButtons);
+ input.addEventListener('keyup',updateFormattingButtons);
+ input.addEventListener('click',updateFormattingButtons);
+ input.addEventListener('focus',updateFormattingButtons);
+ input.addEventListener('pointerup',updateFormattingButtons);
+ input.addEventListener('mouseup',updateFormattingButtons);
+ input.addEventListener('touchend',updateFormattingButtons);
+ document.addEventListener('selectionchange',()=>{if(dialog.open&&document.activeElement===input)updateFormattingButtons();});
+ saveButton.addEventListener('click',()=>{
+   input.setCustomValidity('');
+   const body=input.value.trim();if(!body){input.focus();return;}
+   const notes=readNotes();notes[editingKey]=body;
+   if(!writeNotes(notes)){input.setCustomValidity('Could not save this note in local browser storage.');input.reportValidity();return;}
+   dialog.close();renderNotes();
+ });
+ deleteButton.addEventListener('click',()=>{
+   if(!editingKey)return;const notes=readNotes();delete notes[editingKey];
+   if(!writeNotes(notes)){input.setCustomValidity('Could not update local browser storage.');input.reportValidity();return;}
+   dialog.close();renderNotes();
+ });
+ renderNotes();
+})();</script><script>window.READER_ROOT="../";window.READER_BOOKS=[{"id": "1Chr", "name": "1 Chronicles", "names": ["1Chr", "1 Chronicles", "First Chronicles", "I Chronicles"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]}, {"id": "1Kgs", "name": "1 Kings", "names": ["1Kgs", "1 Kings", "First Kings", "I Kings"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]}, {"id": "1Sam", "name": "1 Samuel", "names": ["1Sam", "1 Samuel", "First Samuel", "I Samuel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]}, {"id": "2Chr", "name": "2 Chronicles", "names": ["2Chr", "2 Chronicles", "Second Chronicles", "II Chronicles"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]}, {"id": "2Kgs", "name": "2 Kings", "names": ["2Kgs", "2 Kings", "Second Kings", "II Kings"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]}, {"id": "2Sam", "name": "2 Samuel", "names": ["2Sam", "2 Samuel", "Second Samuel", "II Samuel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}, {"id": "Acts", "name": "Acts", "names": ["Acts", "Acts"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}, {"id": "Deut", "name": "Deuteronomy", "names": ["Deut", "Deuteronomy"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]}, {"id": "Eccl", "name": "Ecclesiastes", "names": ["Eccl", "Ecclesiastes"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}, {"id": "Esth", "name": "Esther", "names": ["Esth", "Esther"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}, {"id": "Exod", "name": "Exodus", "names": ["Exod", "Exodus"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]}, {"id": "Ezek", "name": "Ezekiel", "names": ["Ezek", "Ezekiel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]}];</script><script src="../offline.js"></script>

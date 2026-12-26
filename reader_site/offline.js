@@ -4,6 +4,8 @@
   const normalize = value => value.toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
   const form = document.querySelector('.reader-navigation');
   const input = form?.querySelector('input[name="ref"]');
+  // Custom validity blocks submit events until the message is cleared.
+  input?.addEventListener('input', () => input.setCustomValidity(''));
 
   function findBook(value) {
     const key = normalize(value);
@@ -19,9 +21,18 @@
     event.preventDefault();
     const match = input.value.match(/^\s*(.+?)\s+(\d+)(?:\s*[:.]\s*(\d+)|\s+(\d+))?(?:\s*[-–—]\s*(?:(\d+)\s*[:.]\s*)?(\d+))?\s*$/);
     if (!match) {
-      input.setCustomValidity('Enter a book and chapter, optionally followed by a verse or range.');
-      input.reportValidity();
-      return;
+      try {
+        const book = findBook(input.value.trim());
+        const chapter = book.chapters[0];
+        if (!chapter) throw new Error(`${book.name} has no available chapters.`);
+        input.setCustomValidity('');
+        window.location.href = `${root}${encodeURIComponent(book.id)}/${chapter}.html`;
+        return;
+      } catch (error) {
+        input.setCustomValidity(error.message || 'Enter a book and chapter, optionally followed by a verse or range.');
+        input.reportValidity();
+        return;
+      }
     }
     input.setCustomValidity('');
     try {

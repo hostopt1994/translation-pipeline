@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from chatgpt_plan import ChatGPTPlan, ResponseNotCompletedError
 
 DEFAULT_REASONING_EFFORT = "medium"
-HEBREW_DIVINE_NAME_RULES = 'Render "יהוה" as “Yahweh”, "אֲדֹנָי" as “Sovereign” or "the Sovereign", and "עֶלְיוֹן" as “Most High” or "the Most High".'
+HEBREW_DIVINE_NAME_RULES = 'Render "יהוה" as “Yahweh”. Render "אֲדֹנָי" and "אָדוֹן" and their inflected forms as “Sovereign” or “the Sovereign” when they refer to God, and “master” when they refer to human authority. Render "עֶלְיוֹן" as “Most High” or “the Most High” when it is a divine title, and by its ordinary sense otherwise.'
 ARAMAIC_DIVINE_NAME_RULES = 'Render מָרֵא and its forms as “Sovereign” or “the Sovereign” when they refer to God, and as “master” or a natural respectful title when they refer to a human. Render עִלָּאָה / עִלָּיָא and their forms as “Most High” or “the Most High” when used as a divine title. Render אֱלָהּ / אֱלָהָא as “God”.'
 GREEK_DIVINE_NAME_RULES = 'Render κύριος and its inflected forms as "Yahweh" when they clearly represent יהוה in a Hebrew-scripture quotation or allusion; otherwise "Sovereign" or "the Sovereign" in reference to supreme authority, "master" for human authority, "sir" for respectful address. Render δεσπότης as "Sovereign" or "the Sovereign" when it refers to God, and "master" otherwise. Render ὕψιστος as "Most High" or "the Most High" when it is a divine title, and by its ordinary sense, such as "highest" or "uppermost" otherwise.'
 # Aramaic portions of Ezra and Daniel, plus Jeremiah's Aramaic verse.
@@ -187,10 +187,11 @@ def parse_csv(path, book_override=None):
     return rows
 
 
-def validate_unit_coverage(rows, corpus):
+def validate_unit_coverage(rows, corpus, allow_gaps=False):
     """Prove every selected row includes all source verses in its CSV bounds.
 
-    Verify adjacent CSV unit rows touch without leaving a source-text gap.
+    Unless allow_gaps is set, also verify adjacent CSV rows touch without a
+    source-text gap. Sparse user-selected batches may intentionally have gaps.
     This cannot prove that the upstream *linguistic* boundary was well chosen.
     """
     keys = sorted(corpus)
@@ -203,7 +204,8 @@ def validate_unit_coverage(rows, corpus):
         start_pos, end_pos = positions[start], positions[end]
         if start_pos > end_pos:
             raise ValueError(f'{row["reference"]}: backward unit bounds')
-        if previous_end_pos is not None and start_pos != previous_end_pos + 1:
+        if (not allow_gaps and previous_end_pos is not None
+                and start_pos != previous_end_pos + 1):
             raise ValueError(f'{row["reference"]}: a source verse is skipped between translation units')
         previous_end_pos = end_pos
 
@@ -247,7 +249,12 @@ def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
 def cleanup_incomplete_for_completed_units(db):
-    """Remove unfinished attempts when the same unit, prompt, and model are complete."""
+    """Remove unfinished attempts superseded by a complete result for that unit.
+
+    Matching prompt/model pairs are always safe to remove. A later completion
+    also supersedes an older queued attempt even when the prompt changed while
+    that attempt was waiting in the queue.
+    """
     ids=[row[0] for row in db.execute('''SELECT unfinished.id FROM translations AS unfinished
         WHERE unfinished.status IN ('pending','needs_review','translation_incomplete')
           AND EXISTS (
@@ -255,9 +262,11 @@ def cleanup_incomplete_for_completed_units(db):
             WHERE completed.book=unfinished.book
               AND completed.start_verse=unfinished.start_verse
               AND completed.end_verse=unfinished.end_verse
-              AND completed.prompt_hash=unfinished.prompt_hash
-              AND completed.model=unfinished.model
               AND completed.status='complete'
+              AND (
+                (completed.prompt_hash=unfinished.prompt_hash AND completed.model=unfinished.model)
+                OR completed.updated_at>=unfinished.created_at
+              )
           )''')]
     if not ids:return 0
     placeholders=','.join('?' for _ in ids)
@@ -288,6 +297,7 @@ def db_open(path):
       sources TEXT NOT NULL, model TEXT NOT NULL, prompt TEXT NOT NULL, prompt_hash TEXT NOT NULL,
       raw_translation TEXT, translation_response_id TEXT,
       structure_response_id TEXT, index_response TEXT, status TEXT NOT NULL DEFAULT 'pending',
+      final INTEGER NOT NULL DEFAULT 0 CHECK(final IN (0,1)),
       error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       UNIQUE(book,start_verse,end_verse,prompt_hash,model)
     );
@@ -317,6 +327,8 @@ def db_open(path):
     columns={row[1] for row in db.execute('PRAGMA table_info(translations)')}
     if 'index_response' not in columns:
         db.execute('ALTER TABLE translations ADD COLUMN index_response TEXT')
+    if 'final' not in columns:
+        db.execute('ALTER TABLE translations ADD COLUMN final INTEGER NOT NULL DEFAULT 0 CHECK(final IN (0,1))')
     cleanup_incomplete_for_completed_units(db)
     db.commit()
     return db
@@ -324,6 +336,12 @@ def db_open(path):
 
 def insert_unit(db, row, sources, model, prompt, force=False):
     ph=hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+    db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=?
+        WHERE book=? AND start_verse=? AND end_verse=? AND status='complete' AND final=0
+          AND (prompt_hash<>? OR model<>?)''',
+        ('Superseded because the translation prompt or model changed.',utc(),
+         row['book'],row['start'],row['end'],ph,model))
+    db.commit()
     obj=db.execute('''SELECT id,status FROM translations WHERE book=? AND start_verse=? AND end_verse=? AND prompt_hash=? AND model=?''',
                    (row['book'],row['start'],row['end'],ph,model)).fetchone()
     if obj:
@@ -593,7 +611,8 @@ def run(args):
         jobs.append((row,sources,prompt))
     if not args.dry_run:
         for book, (corpus, _) in corpora.items():
-            validate_unit_coverage([row for row in rows if row['book'] == book], corpus)
+            validate_unit_coverage([row for row in rows if row['book'] == book], corpus,
+                                   allow_gaps=args.allow_gaps)
     if args.dry_run:
         for row,sources,prompt in jobs:
             print(f'\n=== {row["reference"]} ===\n{prompt}\n')
@@ -686,6 +705,7 @@ def run(args):
             print(f'  [needs review] {msg}',file=sys.stderr)
             if args.stop_on_error:raise
         if args.delay:time.sleep(args.delay)
+    cleanup_incomplete_for_completed_units(db)
     status=dict(db.execute('SELECT status,COUNT(*) FROM translations GROUP BY status').fetchall())
     print(f'Finished. Database: {args.db}. Status counts: {status}')
     incomplete=db.execute('''SELECT id,book,reference,status,error FROM translations
@@ -744,6 +764,7 @@ def main(argv=None,raise_errors=False):
     p.add_argument('--dry-run',action='store_true',help='Print translation prompts; no model requests and no DB writes')
     p.add_argument('--no-index',action='store_true',help='Only store full responses, skip verse/note indexing')
     p.add_argument('--force',action='store_true',help='Regenerate completed rows and replace old translations')
+    p.add_argument('--allow-gaps',action='store_true',help='Allow intentionally sparse selected units while still checking each unit boundary')
     p.add_argument('--reindex-id',type=int,help='Re-index one stored raw translation without requesting a new translation')
     p.add_argument('--keep-notes',action='store_true',help='Keep existing note wording while refreshing note verse anchors')
     p.add_argument('--stop-on-error',action='store_true')

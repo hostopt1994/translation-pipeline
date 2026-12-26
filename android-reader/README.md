@@ -4,7 +4,8 @@ The Android app packages the static reader site in its assets and has no
 `INTERNET` permission. It is usable on first launch without a network
 connection. Content updates arrive with a new app build.
 
-From the repository root, export the reader before building:
+From the repository root, export the reader after translation or reader content
+changes, then build the debug APK:
 
 ```sh
 python3 build_reader_site.py
@@ -15,8 +16,14 @@ cd android-reader
 The debug APK is written to
 `android-reader/app/build/outputs/apk/debug/app-debug.apk`.
 
-To regenerate the static reader, build the debug app, and install it on a
-connected device in one command, run from the repository root:
+To build and install using the existing static pages without regenerating them,
+run from the repository root:
+
+```sh
+./android-reader/build-install-existing.sh
+```
+
+To regenerate the static pages first, then build and install, run:
 
 ```sh
 ./android-reader/build-install.sh

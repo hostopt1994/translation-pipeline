@@ -20,6 +20,7 @@ from chatgpt_plan import ChatGPTPlan
 ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'scripture_app_data'
 DB=ROOT/'translations.sqlite'
+VALIDATION_INVALIDATION_REASON='Invalidated from the validation page.'
 PROFILE=DATA/'chatgpt_profile.json'
 BOOKS=segmenter.OT+segmenter.NT
 BOOK_FULL_NAMES={
@@ -110,6 +111,16 @@ def parse_passage_reference(value):
     if end is not None and (end[0],end[1] or 10**9)<start:
         raise ValueError('The passage end must not come before its start.')
     return book,chapter,verse_number,end
+
+def parse_reader_reference(value):
+    """Parse a reader lookup, allowing a book name alone to mean chapter 1."""
+    try:
+        return parse_passage_reference(value)
+    except ValueError:
+        # Keep the more capable passage parser unchanged for the translation
+        # form. Appending a chapter here also handles numbered names like
+        # “1 John” through the same alias resolution as other reader lookups.
+        return parse_passage_reference(value.strip()+' 1')
 
 INLINE=re.compile(r'\[([^\]]+)]\((https?://[^)]+)\)|\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\ue000(\d+)\ue001|\[(\d+)\]|\[([A-Za-z])\]')
 
@@ -351,8 +362,23 @@ def strip_leading_verse_note_header(text):
         r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]\s*',text)
     return text[match.end():].lstrip() if match else text
 
+def strip_outer_note_header_quotes(term):
+    """Drop one matching quote pair only when it encloses the whole header."""
+    value=(term or '').strip()
+    for opening,closing in (("“","”"),("‘","’"),("«","»"),("‹","›"),("\"","\""),("&quot;","&quot;")):
+        if not value.startswith(opening) or not value.endswith(closing):
+            continue
+        inner=value[len(opening):len(value)-len(closing)]
+        if not inner.strip():
+            continue
+        if opening in inner or closing in inner:
+            continue
+        return inner.strip()
+    return value
+
 def render_note(number,term,body,identifier=None,ref_id=None):
     term=clean_note_text(term,remove_bare_marker=True)
+    term=strip_outer_note_header_quotes(term)
     body=clean_note_text(body)
     if verse_only_note_header(term):term=''
     body=strip_leading_verse_note_header(body)
@@ -967,6 +993,15 @@ def note_letter(term):
     match=re.fullmatch(r'\s*([A-Za-z])\s*',term or '')
     return match.group(1).lower() if match else None
 
+def note_reference_number(term):
+    """Read an explicit numeric marker stored as a note heading."""
+    value=(term or '').strip()
+    superscript='⁰¹²³⁴⁵⁶⁷⁸⁹'
+    if value and all(char in superscript for char in value):
+        return int(value.translate(str.maketrans(superscript,'0123456789')))
+    match=re.fullmatch(r'(?:\[(\d+)\]|(\d+)[.)]?)',value)
+    return int(match.group(1) or match.group(2)) if match else None
+
 def note_has_association_term(term):
     """Whether a note term contains words that can be matched to passage text."""
     cleaned=clean_note_text(term,remove_bare_marker=True)
@@ -976,7 +1011,10 @@ def footnote_symbol_positions(text):
     """Find standalone symbolic footnote markers, excluding Markdown emphasis."""
     protected=[]
     protected.extend(m.span() for m in re.finditer(r'\*\*.*?\*\*',text,re.S))
-    protected.extend(m.span() for m in re.finditer(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)',text,re.S))
+    # Treat paired single stars as Markdown emphasis only when the opener
+    # follows whitespace or starts the text. A bare footnote asterisk follows
+    # a word, so it must not hide later note markers in an accidental pair.
+    protected.extend(m.span() for m in re.finditer(r'(?<!\S)\*(?!\*)(?=\S)(.+?)(?<!\s)\*(?!\*)',text,re.S))
     positions=[]
     for index,char in enumerate(text):
         if char not in '*†‡§¶' or (char=='*' and
@@ -985,7 +1023,7 @@ def footnote_symbol_positions(text):
         if char=='*' and any(start<=index<end for start,end in protected):continue
         before=text[index-1] if index else ''
         after=text[index+1] if index+1<len(text) else ''
-        if before and re.match(r'\w',before,re.UNICODE) and (not after or after.isspace() or after in '.,;:!?…”’)]}'):
+        if before and not before.isspace() and (not after or after.isspace() or after in '.,;:!?…”’)]}'):
             positions.append((index,char))
     return positions
 
@@ -1044,7 +1082,7 @@ def place_note_marker(spans,start,end,term,ordinal,fallback_start=0):
                 next((i for i in candidates if i>=fallback_start),candidates[0] if candidates else 0))
     spans[target][2]=add_note_marker(spans[target][2],term,ordinal)
 
-def raw_verse_segments(raw):
+def raw_verse_segments(raw,initial_chapter=None):
     """Extract marked verse text from raw translation, stopping before notes."""
     lines=(raw or '').splitlines(keepends=True);body_end=len(lines)
     for index,line in enumerate(lines):
@@ -1054,7 +1092,9 @@ def raw_verse_segments(raw):
             body_end=index;break
     body=''.join(lines[:body_end])
     marker=re.compile(r'\*\*(?:(\d+):)?(\d+)(?:\s*[–—-]\s*(?:(\d+):)?(\d+))?\*\*')
-    found=list(marker.finditer(body));segments=[];current_chapter=None
+    found=list(marker.finditer(body));segments=[]
+    current_chapter=(initial_chapter[0] if isinstance(initial_chapter,tuple) else
+                     verse(initial_chapter)[0] if initial_chapter else None)
     for index,match in enumerate(found):
         chapter=int(match.group(1)) if match.group(1) else current_chapter
         if chapter is None:continue
@@ -1065,14 +1105,16 @@ def raw_verse_segments(raw):
         current_chapter=end_chapter
     return segments
 
-def restore_raw_note_markers(raw,spans,notes):
+def restore_raw_note_markers(raw,spans,notes,initial_chapter=None):
     """Restore bare numbered note references omitted by the verse indexer."""
     if not raw or not spans or not notes:return
-    raw_segments=raw_verse_segments(raw)
+    raw_segments=raw_verse_segments(raw,initial_chapter)
     if not raw_segments:return
     for note in notes:
         if note_has_association_term(note['term']):continue
-        source_ordinals=set(note.get('ordinals',[note['ordinal']]))
+        marker_number=note_reference_number(note['term'])
+        source_ordinals=({marker_number} if marker_number is not None else
+                         set(note.get('ordinals',[note['ordinal']])))
         for raw_start,raw_end,raw_text in raw_segments:
             if not any(verse(anchor_start)<=raw_end and verse(anchor_end)>=raw_start
                        for anchor_start,anchor_end in note['anchors']):continue
@@ -1101,7 +1143,7 @@ def restore_raw_note_markers(raw,spans,notes):
                         elif indexed_marker.group(11) is not None:
                             indexed_number=ord(indexed_marker.group(11).lower())-ord('a')+1
                         else:continue
-                        if indexed_number==source_number:
+                        if indexed_number in source_ordinals or indexed_number==note['ordinal']:
                             already_present=True;break
                     if already_present:break
                 if already_present:continue
@@ -1132,7 +1174,7 @@ def restore_raw_note_markers(raw,spans,notes):
                 destination=next(((span,original_offset-begin) for begin,end,span in ranges
                                   if begin<=original_offset<=end),None)
                 if destination:
-                    span,local_offset=destination;token=f'\ue000{source_number}\ue001'
+                    span,local_offset=destination;token=f'\ue000{note["ordinal"]}\ue001'
                     if token not in span[2]:span[2]=span[2][:local_offset]+token+span[2][local_offset:]
                     break
 
@@ -1140,9 +1182,12 @@ def prepare_note_markers(spans,notes,preamble='',preamble_address=None,raw=None)
     """Insert missing note references and return each note's first text position."""
     display_spans=[list(s) for s in spans]
     display_preamble=[preamble_address,preamble_address,preamble] if preamble and preamble_address else None
-    restore_raw_note_markers(raw,display_spans,notes)
+    restore_raw_note_markers(raw,display_spans,notes,preamble_address)
     searchable=([display_preamble] if display_preamble else [])+display_spans
     ordinal_groups={ordinal:n['ordinal'] for n in notes for ordinal in n['ordinals']}
+    number_aliases={number:n['ordinal'] for n in notes
+                    if (number:=note_reference_number(n['term'])) is not None}
+    known_ordinals={note['ordinal'] for note in notes}
     letter_ordinals={letter:n['ordinal'] for n in notes if (letter:=note_letter(n['term']))}
     unassociated=[n for n in notes if not note_has_association_term(n['term'])]
     for index,note in enumerate(unassociated):
@@ -1160,22 +1205,35 @@ def prepare_note_markers(spans,notes,preamble='',preamble_address=None,raw=None)
                     break
     pattern=re.compile(r'\ue000(\d+)\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[(\d+)\]|\[([A-Za-z])\]')
     digit_map=str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')
+    def canonical_marker(marker):
+        if marker.group(1) is not None:
+            number=int(marker.group(1))
+            return ordinal_groups.get(number,number)
+        number=marker_ordinal(marker,letter_ordinals,digit_map)
+        if number is None:return None
+        return number_aliases.get(number,ordinal_groups.get(number,number))
     explicit=set()
     for span in searchable:
-        explicit.update(ordinal_groups.get(number,number) for marker in pattern.finditer(span[2])
-                        if (number:=marker_ordinal(marker,letter_ordinals,digit_map)) is not None)
+        explicit.update(number for marker in pattern.finditer(span[2])
+                        if (number:=canonical_marker(marker)) is not None)
     for note in notes:
         if note['ordinal'] in explicit:continue
         if not note_has_association_term(note['term']):continue
         for start,end in note['anchors']:
             place_note_marker(searchable,start,end,note['term'],note['ordinal'],1 if display_preamble else 0)
+    def canonicalize_markers(text):
+        def replace(marker):
+            number=canonical_marker(marker)
+            return f'\ue000{number}\ue001' if number in known_ordinals else marker.group(0)
+        return pattern.sub(replace,text)
+    for span in searchable:
+        span[2]=canonicalize_markers(span[2])
     positions={}
     for note in notes:
         found=None
         for span_index,span in enumerate(searchable):
             marker=next((m for m in pattern.finditer(span[2])
-                         if (number:=marker_ordinal(m,letter_ordinals,digit_map)) is not None
-                         and ordinal_groups.get(number,number)==note['ordinal']),None)
+                         if canonical_marker(m)==note['ordinal']),None)
             if marker:
                 found=(verse(span[0]),span_index,marker.start())
                 break
@@ -1267,9 +1325,30 @@ def split_spans_by_raw_verses(raw,spans):
         stop=markers[index+1][0] if index+1<len(markers) else len(body)
         raw_verses.append(((chapter,first),(end_chapter or chapter,last),body[marker_end:stop]))
     if not raw_verses:return spans
+    # An index response can leave the next raw verse marker and its opening
+    # words at the end of the preceding indexed span, while indexing the rest
+    # of that verse as a separate span. Move that marked prefix to the span
+    # whose address it names so the verse boundary renders in the right place.
+    raw_addresses={(first[0],first[1]) for first,_,_ in raw_verses if first[0] is not None}
+    merged_spans=list(spans)
+    inline_address=re.compile(r'\*\*(\d+):(\d+)\*\*')
+    for index in range(len(merged_spans)-1):
+        start,end,text=merged_spans[index]
+        next_start,next_end,next_text=merged_spans[index+1]
+        next_address=verse(next_start)
+        if verse(end)>=next_address:continue
+        for found in inline_address.finditer(text):
+            address=(int(found.group(1)),int(found.group(2)))
+            if address!=next_address or address not in raw_addresses:continue
+            prefix=text[:found.start()].rstrip()
+            carried=text[found.end():].strip()
+            if not carried:continue
+            joiner='' if not next_text or carried[-1].isspace() or next_text[0].isspace() else ' '
+            merged_spans[index]=(start,end,prefix)
+            merged_spans[index+1]=(next_start,next_end,carried+joiner+next_text)
+            break
     # A single raw marker such as 2–4 is one displayed verse range even when
     # sentence-level indexing divided its prose into separate spans.
-    merged_spans=list(spans)
     for raw_start,raw_end,raw_text in raw_verses:
         if raw_start[1]>=raw_end[1] and raw_start[0]==raw_end[0]:continue
         matching=[i for i,(start,end,_) in enumerate(merged_spans)
@@ -1429,6 +1508,61 @@ READER_CONTENT_GROUPS=(
     ('New Testament Documents and Letters',tuple(segmenter.NT)),
 )
 
+CLEAR_MODERN_CSS='''
+:root{color-scheme:light;--reader-page:#ecefee;--reader-surface:#fff;--reader-surface-soft:#f7faf9;--reader-ink:#202724;--reader-muted:#52615d;--reader-accent:#167b76;--reader-accent-strong:#125f5b;--reader-accent-soft:#edf1ef;--reader-border:#dbe3e0;--reader-focus:#51a69f}
+body{background:var(--reader-page);color:var(--reader-ink)}
+h1,h2,h3{color:var(--reader-accent-strong)}
+form,.panel{background:var(--reader-surface);border-color:var(--reader-border);border-radius:16px;box-shadow:0 2px 10px #1d39320a}
+.reader-navigation{box-shadow:none}
+button{background:var(--reader-accent);border-color:var(--reader-accent);color:#fff;border-radius:9px;cursor:pointer}
+button:hover{background:var(--reader-accent-strong);border-color:var(--reader-accent-strong)}
+.reader-navigation a,.reader-navigation .nav-placeholder{color:var(--reader-muted)}
+.reader-navigation input{border-color:var(--reader-border);border-radius:9px;color:var(--reader-ink)}
+.reader-navigation input:focus-visible{outline:2px solid var(--reader-focus);outline-offset:1px}
+.reader-navigation .contents-button{background:var(--reader-surface);color:var(--reader-accent-strong);border-color:var(--reader-border)}
+.contents-dialog,.reader-note-dialog{background:var(--reader-surface);border-color:var(--reader-border);color:var(--reader-ink)}
+.contents-heading .contents-close,.reader-note-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong);border-color:var(--reader-border)}
+.contents-groups a{color:var(--reader-accent-strong)}
+.reader-grid{gap:16px}
+.panel[aria-label="Chapter text"]{padding:20px 22px}
+.reader-notes{background:var(--reader-surface-soft)}
+.verse-row{font-family:system-ui,sans-serif;font-size:1.08em;line-height:1.72;color:var(--reader-ink)}
+.verse-ref,.footnote-ref,.footnote-ref a{color:var(--reader-accent-strong)}
+.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{background:var(--reader-accent-soft);outline-color:var(--reader-focus)}
+.psalm-stanza{border-color:var(--reader-border);background:var(--reader-surface-soft);color:var(--reader-accent-strong)}
+.footnote{border-color:var(--reader-border);color:var(--reader-ink)}
+.footnote:target{background:var(--reader-accent-soft)}
+.reader-note-mark{background:transparent;color:var(--reader-accent-strong);border-radius:0;font-weight:600}
+.reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
+.reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-personal-note-reference{color:var(--reader-muted);font-size:.82em;font-weight:600;white-space:nowrap}
+.reader-note-dialog textarea{border-color:var(--reader-border);border-radius:10px;color:var(--reader-ink)}
+@media (orientation:portrait){.reader-grid{gap:10px}.panel[aria-label="Chapter text"]{padding:15px 14px}}
+'''
+
+CLEAR_MODERN_CONTROLS_CSS='''
+/* Clear Modern controls and quiet footnote markers */
+.reader-navigation>a,.reader-navigation>.nav-placeholder{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:4px 10px;border:1px solid var(--reader-border);border-radius:9px;background:var(--reader-surface);color:var(--reader-accent-strong);font-weight:600;text-decoration:none;box-shadow:0 1px 3px #1d39320a}
+.reader-navigation>a:hover,.reader-navigation>a:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
+.reader-navigation>.nav-placeholder{opacity:.48;box-shadow:none}
+.footnote-ref{line-height:0}
+.footnote-ref a{display:inline;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;text-align:start;text-decoration:none;white-space:nowrap}
+.footnote-ref a:hover,.footnote>a[id^="reader-note-ref-"]:hover{background:transparent;color:var(--reader-accent-strong);text-decoration:underline;text-decoration-thickness:1px}
+.footnote-ref a:focus-visible,.footnote>a[id^="reader-note-ref-"]:focus-visible{background:transparent;color:var(--reader-accent-strong);outline:2px solid var(--reader-focus);outline-offset:2px;border-radius:2px}
+.footnote>a[id^="reader-note-ref-"]{display:inline;margin-right:.35em;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.86em;font-weight:600;text-align:start;text-decoration:none;vertical-align:baseline}
+.reader-note-mark{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;cursor:pointer}
+.reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
+.reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-personal-footnote strong em,.reader-personal-footnote em strong{font-style:italic}
+.reader-personal-note-icon{color:var(--reader-accent);font-size:.9em;margin-right:.4em;text-decoration:none}
+.reader-personal-note-icon:hover{text-decoration:underline}
+.reader-note-format-tools{display:flex;gap:6px;margin:10px 0 2px}
+.reader-note-format-tools button{min-width:38px;min-height:34px;padding:4px 9px;background:var(--reader-surface-soft);border-color:var(--reader-border);color:var(--reader-accent-strong)}
+.reader-note-format-tools button:hover,.reader-note-format-tools button:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
+.reader-note-format-tools button[aria-pressed="true"]{background:var(--reader-accent-soft);border-color:var(--reader-accent);box-shadow:inset 0 0 0 1px var(--reader-accent);color:var(--reader-accent-strong)}
+@media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder{min-height:30px;padding:3px 6px}}
+'''
+
 def reader_contents_markup(db):
     """Return a reader Contents button and dialog for fully translated books."""
     completed={row[0] for row in db.execute('''SELECT b.book FROM app_books b
@@ -1444,7 +1578,7 @@ def reader_contents_markup(db):
             for book in books if book in completed)
         if items:
             groups.append(f'<section><h3>{html.escape(heading)}</h3><ul>{items}</ul></section>')
-    button='<span class="reader-control-spacer" aria-hidden="true"></span><button class="contents-button" id="reader-contents-open" type="button" aria-haspopup="dialog" aria-controls="reader-contents-dialog">Contents</button>'
+    button='<button class="contents-button" id="reader-contents-open" type="button" aria-haspopup="dialog" aria-controls="reader-contents-dialog">Contents</button>'
     dialog=f'''<dialog id="reader-contents-dialog" class="contents-dialog" aria-labelledby="reader-contents-title">
 <header class="contents-heading"><h2 id="reader-contents-title">Contents</h2><button type="button" class="contents-close" aria-label="Close contents">Close</button></header>
 <div class="contents-groups">{''.join(groups)}</div></dialog>'''
@@ -1453,35 +1587,142 @@ def reader_contents_markup(db):
 def reader_note_ui(book,chapter):
     """Client-side personal notes anchored to displayed verse spans."""
     markup='''<dialog id="reader-note-dialog" class="reader-note-dialog" aria-labelledby="reader-note-title">
-<header class="reader-note-heading"><h2 id="reader-note-title">Personal note</h2><button type="button" class="reader-note-close" aria-label="Close note">Close</button></header>
-<p id="reader-note-display" class="reader-note-display" hidden></p>
+<header class="reader-note-heading"><h2 id="reader-note-title">Add note</h2><button type="button" class="reader-note-close" aria-label="Close note">Close</button></header>
+<div class="reader-note-format-tools" role="toolbar" aria-label="Text formatting"><button type="button" id="reader-note-bold" aria-label="Bold" title="Bold" aria-pressed="false"><strong>B</strong></button><button type="button" id="reader-note-italic" aria-label="Italic" title="Italic" aria-pressed="false"><em>I</em></button></div>
 <textarea id="reader-note-input" aria-label="Note text" placeholder="Write a note about this verse span"></textarea>
-<div class="reader-note-actions"><button type="button" id="reader-note-save">Save note</button><button type="button" id="reader-note-edit" hidden>Edit</button><button type="button" id="reader-note-delete" hidden>Delete</button></div>
+<div class="reader-note-actions"><button type="button" id="reader-note-save">Save note</button><button type="button" id="reader-note-delete" hidden>Delete</button></div>
 </dialog>'''
     script=r'''(()=>{
  const book=__BOOK__,storageKey='scripture-reader-span-notes-v1';
  try{localStorage.removeItem('scripture-reader-notes-v1');}catch(_){}
  const dialog=document.getElementById('reader-note-dialog'),title=document.getElementById('reader-note-title');
- const display=document.getElementById('reader-note-display'),input=document.getElementById('reader-note-input');
- const saveButton=document.getElementById('reader-note-save'),editButton=document.getElementById('reader-note-edit');
+ const input=document.getElementById('reader-note-input');
+ const saveButton=document.getElementById('reader-note-save');
  const deleteButton=document.getElementById('reader-note-delete');
- let editingKey=null,mode='new';
+ const boldButton=document.getElementById('reader-note-bold'),italicButton=document.getElementById('reader-note-italic');
+ const reading=document.querySelector('[aria-label="Chapter text"]'),notePane=document.querySelector('.reader-notes');
+ let editingKey=null;
  function readNotes(){try{const value=JSON.parse(localStorage.getItem(storageKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}catch(_){return {};}}
  function writeNotes(notes){try{localStorage.setItem(storageKey,JSON.stringify(notes));return true;}catch(_){return false;}}
  function spanKey(row){return `${book}|${row.dataset.verse}-${row.dataset.endVerse||row.dataset.verse}`;}
  function spanLabel(row){const first=row.dataset.verse,last=row.dataset.endVerse||first;return first===last?first:`${first}–${last}`;}
  function showDialog(){if(!dialog.open)dialog.showModal();}
+ function markerAt(value,index){
+   const rest=value.slice(index);
+   if(rest.startsWith('******'))return{delimiter:'***',styles:['bold','italic'],empty:true};
+   if(rest.startsWith('****'))return{delimiter:'**',styles:['bold'],empty:true};
+   if(rest.startsWith('**')&&value.indexOf('**',index+2)<0)return{delimiter:'*',styles:['italic'],empty:true};
+   if(rest.startsWith('__')&&value.indexOf('__',index+2)<0)return{delimiter:'_',styles:['italic'],empty:true};
+   if(rest.startsWith('***'))return{delimiter:'***',styles:['bold','italic']};
+   if(rest.startsWith('___'))return{delimiter:'___',styles:['bold','italic']};
+   if(rest.startsWith('**'))return{delimiter:'**',styles:['bold']};
+   if(rest.startsWith('__'))return{delimiter:'__',styles:['bold']};
+   if(value[index]==='*')return{delimiter:'*',styles:['italic']};
+   if(value[index]==='_')return{delimiter:'_',styles:['italic']};
+   return null;
+ }
+ function findClosing(value,delimiter,start){
+   let close=value.indexOf(delimiter,start);const marker=delimiter[0];
+   while(close>=0){
+     if(delimiter.length>=3)return close;
+     if(delimiter.length===2&&(value[close-1]===marker||value[close+delimiter.length]===marker)||
+        delimiter.length===1&&(value[close-1]===marker||value[close+delimiter.length]===marker)){
+       close=value.indexOf(delimiter,close+delimiter.length);continue;
+     }
+     return close;
+   }
+   return -1;
+ }
+ function formattingRanges(value,base=0){
+   const ranges=[];
+   for(let index=0;index<value.length;){
+     const marker=markerAt(value,index);
+     if(marker){
+       const close=marker.empty?index+marker.delimiter.length:findClosing(value,marker.delimiter,index+marker.delimiter.length);
+       if(close>=index+marker.delimiter.length){
+         const contentStart=index+marker.delimiter.length,contentEnd=close;
+         ranges.push({start:base+index,end:base+close+marker.delimiter.length,contentStart:base+contentStart,contentEnd:base+contentEnd,delimiter:marker.delimiter,styles:marker.styles});
+         ranges.push(...formattingRanges(value.slice(contentStart,contentEnd),base+contentStart));
+         index=close+marker.delimiter.length;continue;
+       }
+     }
+     index++;
+   }
+   return ranges;
+ }
+ function appendFormattedText(target,value){
+   let plainStart=0,index=0;
+   while(index<value.length){
+     const marker=markerAt(value,index);
+     if(marker){
+       const close=marker.empty?index+marker.delimiter.length:findClosing(value,marker.delimiter,index+marker.delimiter.length);
+       if(close>=index+marker.delimiter.length){
+         if(index>plainStart)target.append(document.createTextNode(value.slice(plainStart,index)));
+         const inner=value.slice(index+marker.delimiter.length,close),innerNode=document.createDocumentFragment();
+         appendFormattedText(innerNode,inner);
+         let formatted=innerNode;
+         if(marker.styles.includes('italic')){const em=document.createElement('em');em.append(formatted);formatted=em;}
+         if(marker.styles.includes('bold')){const strong=document.createElement('strong');strong.append(formatted);formatted=strong;}
+         target.append(formatted);index=close+marker.delimiter.length;plainStart=index;continue;
+       }
+     }
+     index++;
+   }
+   if(plainStart<value.length)target.append(document.createTextNode(value.slice(plainStart)));
+ }
+ function enclosingRange(style,start,end){
+   return formattingRanges(input.value).filter(range=>range.styles.includes(style)&&range.contentStart<=start&&end<=range.contentEnd)
+     .sort((left,right)=>(left.end-left.start)-(right.end-right.start))[0]||null;
+ }
+ function updateFormattingButtons(){
+   const start=input.selectionStart,end=input.selectionEnd;
+   for(const [button,style] of [[boldButton,'bold'],[italicButton,'italic']]){
+     const active=Boolean(enclosingRange(style,start,end));button.setAttribute('aria-pressed',String(active));button.classList.toggle('is-active',active);
+   }
+ }
+ function replaceFormattingRange(range,delimiter,start,end){
+   const inner=input.value.slice(range.contentStart,range.contentEnd);
+   const relativeStart=Math.max(0,start-range.contentStart),relativeEnd=Math.max(relativeStart,end-range.contentStart);
+   input.setRangeText(delimiter+inner+delimiter,range.start,range.end,'preserve');
+   const contentStart=range.start+delimiter.length;
+   input.setSelectionRange(contentStart+relativeStart,contentStart+relativeEnd);
+ }
+ function toggleFormatting(style){
+   const start=input.selectionStart,end=input.selectionEnd,selected=input.value.slice(start,end);
+   const active=enclosingRange(style,start,end);
+   if(active){
+     let remaining='';
+     if(active.styles.length===2)remaining=style==='bold'?active.delimiter[0]:active.delimiter.slice(0,2);
+     replaceFormattingRange(active,remaining,start,end);
+   }else{
+     const other=enclosingRange(style==='bold'?'italic':'bold',start,end);
+     if(other&&start===other.contentStart&&end===other.contentEnd&&other.styles.length===1){
+       replaceFormattingRange(other,other.delimiter[0].repeat(3),start,end);
+     }else{
+       const delimiter=style==='bold'?'**':other&&other.styles.includes('bold')?'_':'*';
+       input.setRangeText(delimiter+selected+delimiter,start,end,'preserve');
+       input.setSelectionRange(start+delimiter.length,start+delimiter.length+selected.length);
+     }
+   }
+   input.focus();input.dispatchEvent(new Event('input',{bubbles:true}));updateFormattingButtons();
+ }
  function openSpanNote(row){
    editingKey=spanKey(row);const body=readNotes()[editingKey]||'';
-   title.textContent=`Personal note · ${spanLabel(row)}`;
-   if(body){mode='view';display.textContent=body;display.hidden=false;input.value=body;input.hidden=true;saveButton.hidden=true;editButton.hidden=false;deleteButton.hidden=false;}
-   else{mode='new';display.textContent='';display.hidden=true;input.value='';input.hidden=false;saveButton.hidden=false;saveButton.textContent='Save note';editButton.hidden=true;deleteButton.hidden=true;}
-   showDialog();if(!body)input.focus();
+   title.textContent=`Add note · ${spanLabel(row)}`;input.value=body;input.setCustomValidity('');
+   saveButton.textContent=body?'Save changes':'Save note';deleteButton.hidden=!body;
+   showDialog();input.focus();updateFormattingButtons();
  }
- function renderMarkers(){
+ function renderNotes(){
    document.querySelectorAll('.reader-note-mark').forEach(mark=>mark.remove());
+   notePane.querySelectorAll('.reader-personal-footnote').forEach(note=>note.remove());
    const notes=readNotes();
-   for(const row of document.querySelectorAll('.verse-row[data-verse]')){
+   const entries=[];
+   for(const note of notePane.querySelectorAll('.footnote')){
+     const marker=[...reading.querySelectorAll('.footnote-ref a')].find(link=>link.getAttribute('href')===`#${note.id}`);
+     entries.push({item:note,marker,number:note.querySelector('a[id^="reader-note-ref-"]')});
+   }
+   let ordinal=0;
+   for(const row of reading.querySelectorAll('.verse-row[data-verse]')){
      const reference=row.querySelector('.verse-ref');if(!reference)continue;
      reference.setAttribute('role','button');reference.setAttribute('tabindex','0');
      reference.setAttribute('aria-label',`Add or view personal note for ${spanLabel(row)}`);
@@ -1489,24 +1730,62 @@ def reader_note_ui(book,chapter):
      reference.onclick=()=>openSpanNote(row);
      reference.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openSpanNote(row);}};
      if(!notes[spanKey(row)])continue;
-     const marker=document.createElement('button');marker.type='button';marker.className='reader-note-mark';marker.textContent='✎';marker.title=`Open personal note for ${spanLabel(row)}`;marker.setAttribute('aria-label',`Open personal note for ${spanLabel(row)}`);
+     const markerId=`reader-personal-marker-${ordinal++}`;
+     const marker=document.createElement('button');marker.type='button';marker.id=markerId;marker.className='reader-note-mark';marker.textContent='✎';marker.title=`Open personal note for ${spanLabel(row)}`;marker.setAttribute('aria-label',`Open personal note for ${spanLabel(row)}`);
      marker.addEventListener('click',()=>openSpanNote(row));reference.insertAdjacentElement('afterend',marker);
+     const item=document.createElement('div');item.className='footnote reader-personal-footnote';item.dataset.verse=row.dataset.verse;item.dataset.endVerse=row.dataset.endVerse||row.dataset.verse;
+     const icon=document.createElement('a');icon.id=`reader-personal-note-ref-${ordinal}`;icon.className='reader-personal-note-icon';icon.href=`#${markerId}`;icon.textContent='✎';icon.setAttribute('aria-label',`Personal note for ${spanLabel(row)}`);icon.addEventListener('click',event=>{event.preventDefault();openSpanNote(row);});
+     const body=document.createElement('p');body.className='reader-personal-note-text';const verseLabel=document.createElement('span');verseLabel.className='reader-personal-note-reference';verseLabel.textContent=spanLabel(row);const text=document.createElement('span');appendFormattedText(text,notes[spanKey(row)]);body.append(icon,document.createTextNode(' '),verseLabel,document.createTextNode(' '),text);
+     item.append(body);entries.push({item,marker,personal:true});
    }
+   entries.sort((left,right)=>{
+     if(!left.marker&&!right.marker)return 0;
+     if(!left.marker)return 1;if(!right.marker)return -1;
+     const relation=left.marker.compareDocumentPosition(right.marker);
+     if(relation&Node.DOCUMENT_POSITION_FOLLOWING)return -1;
+     if(relation&Node.DOCUMENT_POSITION_PRECEDING)return 1;
+     return 0;
+   });
+   const emptyMessage=[...notePane.children].find(item=>item.tagName==='P'&&item.textContent==='No notes for this chapter.');
+   if(entries.length&&emptyMessage)emptyMessage.remove();
+   let builtInNumber=0;
+   entries.forEach(entry=>{
+     if(entry.personal){notePane.appendChild(entry.item);return;}
+     const displayNumber=String(++builtInNumber);
+     if(entry.number)entry.number.textContent=`${displayNumber}.`;
+     for(const link of reading.querySelectorAll('.footnote-ref a'))if(link.getAttribute('href')===`#${entry.item.id}`)link.textContent=displayNumber;
+     notePane.appendChild(entry.item);
+   });
+   if(!entries.length&&!emptyMessage){const empty=document.createElement('p');empty.textContent='No notes for this chapter.';notePane.appendChild(empty);}
+   window.dispatchEvent(new Event('reader-notes-updated'));
  }
  dialog.querySelector('.reader-note-close').addEventListener('click',()=>dialog.close());
- editButton.addEventListener('click',()=>{mode='edit';display.hidden=true;input.hidden=false;input.focus();saveButton.hidden=false;saveButton.textContent='Save changes';editButton.hidden=true;});
+ boldButton.addEventListener('mousedown',event=>event.preventDefault());
+ italicButton.addEventListener('mousedown',event=>event.preventDefault());
+ boldButton.addEventListener('click',()=>toggleFormatting('bold'));
+ italicButton.addEventListener('click',()=>toggleFormatting('italic'));
+ input.addEventListener('input',()=>{input.setCustomValidity('');updateFormattingButtons();});
+ input.addEventListener('select',updateFormattingButtons);
+ input.addEventListener('keyup',updateFormattingButtons);
+ input.addEventListener('click',updateFormattingButtons);
+ input.addEventListener('focus',updateFormattingButtons);
+ input.addEventListener('pointerup',updateFormattingButtons);
+ input.addEventListener('mouseup',updateFormattingButtons);
+ input.addEventListener('touchend',updateFormattingButtons);
+ document.addEventListener('selectionchange',()=>{if(dialog.open&&document.activeElement===input)updateFormattingButtons();});
  saveButton.addEventListener('click',()=>{
+   input.setCustomValidity('');
    const body=input.value.trim();if(!body){input.focus();return;}
    const notes=readNotes();notes[editingKey]=body;
-   if(!writeNotes(notes)){display.textContent='Could not save this note in local browser storage.';display.hidden=false;input.hidden=true;saveButton.hidden=true;return;}
-   dialog.close();renderMarkers();
+   if(!writeNotes(notes)){input.setCustomValidity('Could not save this note in local browser storage.');input.reportValidity();return;}
+   dialog.close();renderNotes();
  });
  deleteButton.addEventListener('click',()=>{
    if(!editingKey)return;const notes=readNotes();delete notes[editingKey];
-   if(!writeNotes(notes)){display.textContent='Could not update local browser storage.';return;}
-   dialog.close();renderMarkers();
+   if(!writeNotes(notes)){input.setCustomValidity('Could not update local browser storage.');input.reportValidity();return;}
+   dialog.close();renderNotes();
  });
- renderMarkers();
+ renderNotes();
 })();'''.replace('__BOOK__',json.dumps(book))
     return markup,script
 
@@ -1518,7 +1797,20 @@ def next_unfinished_unit(db,book):
             AND t.start_verse=u.start AND t.end_verse=u.end AND t.status='complete')
         ORDER BY u.unit LIMIT 1''',(book,)).fetchone()
 
-def run_units(book,rows,tsv,lang,force=False,reindex_id=None,preserve_notes=False):
+def invalidated_units(db,book):
+    """Return units whose latest record was explicitly invalidated by a user."""
+    return db.execute('''SELECT u.unit,u.start,u.end,u.verses,u.words,u.boundary_type,
+        u.boundary_evidence,u.boundary_note,u.status
+        FROM app_units u WHERE u.book=? AND EXISTS (
+          SELECT 1 FROM translations t WHERE t.book=u.book
+            AND t.start_verse=u.start AND t.end_verse=u.end
+            AND t.id=(SELECT MAX(latest.id) FROM translations latest
+              WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+                AND latest.end_verse=t.end_verse)
+            AND t.status='superseded' AND t.error=?)
+        ORDER BY u.unit''',(book,VALIDATION_INVALIDATION_REASON)).fetchall()
+
+def run_units(book,rows,tsv,lang,force=False,reindex_id=None,preserve_notes=False,allow_gaps=False):
     with tempfile.TemporaryDirectory(prefix='scripture-app-') as temp:
         path=Path(temp)/'selected.csv'
         fields=['book','unit','start','end','verses','words','primary_language','secondary_language','boundary_type','boundary_evidence','boundary_note','status']
@@ -1531,6 +1823,7 @@ def run_units(book,rows,tsv,lang,force=False,reindex_id=None,preserve_notes=Fals
               '--chatgpt-profile',str(PROFILE),
               '--index-model','gpt-6-luna','--index-reasoning-effort','high',str(path)]
         if force:args.append('--force')
+        if allow_gaps:args.append('--allow-gaps')
         if reindex_id is not None:args.extend(['--reindex-id',str(reindex_id)])
         if preserve_notes:args.append('--keep-notes')
         return translator.main(args,raise_errors=True)
@@ -1601,6 +1894,7 @@ def indexing_markup(db,translation_id):
 
 VALIDATION_CHECKS={
     'footnote_missing_reference':'Footnote reference missing from text',
+    'note_no_text_anchor':'Note has no text anchor',
     'footnote_unindexed_reference':'Text reference has no note',
     'footnote_duplicate_index':'Duplicate indexed footnote reference',
     'footnote_duplicate_render':'Duplicate rendered footnote reference',
@@ -1608,6 +1902,25 @@ VALIDATION_CHECKS={
     'term_adonai':'Adonai must render as Sovereign',
     'term_elyon':'Elyon must render as Most High',
     'term_source_unavailable':'Original-language source unavailable',
+}
+VALIDATION_CHECK_VERSION='v14'
+
+GOD_NAME_RENDERINGS={
+    'YHWH':{
+        'check':'term_yhwh','english':'Yahweh',
+        'allowed':re.compile(r"\bYahweh(?:[’']s)?\b",re.IGNORECASE),
+        'archaic':re.compile(r"\b(?:the\s+)?(?:LORD|Lord|Jehovah)\b"),
+    },
+    'Adonai':{
+        'check':'term_adonai','english':'Sovereign',
+        'allowed':re.compile(r"\b(?:(?:the\s+)?Sovereign(?:[’']s)?|master)\b",re.IGNORECASE),
+        'archaic':re.compile(r"\b(?:the\s+)?(?:LORD|Lord|Adonai)\b"),
+    },
+    'Elyon':{
+        'check':'term_elyon','english':'Most High',
+        'allowed':re.compile(r"\b(?:the\s+)?Most\s+High\b",re.IGNORECASE),
+        'archaic':re.compile(r"\b(?:the\s+)?Highest\b"),
+    },
 }
 
 def inline_reference_counts(texts):
@@ -1632,76 +1945,119 @@ def load_source_terminology(source_tsv):
                 token=''.join(ch for ch in unicodedata.normalize('NFD',token)
                               if not 0x0591<=ord(ch)<=0x05AF)
                 unpointed=''.join(ch for ch in token if unicodedata.category(ch)!='Mn')
+                # Elyon is also an ordinary adjective meaning “upper/uppermost.”
+                # The definite form (e.g. ha-elyon in “the uppermost basket,”
+                # Gen 40:17) is not the divine title and must not trigger the
+                # Most High rendering check.
+                definite_elyon_adjective=bool(re.fullmatch(r'(?:ו)?העליון',unpointed))
                 verse_counts['YHWH']+=int('יהוה' in unpointed)
                 verse_counts['Adonai']+=int('אֲדֹנָי' in token)
-                verse_counts['Elyon']+=int('עֶלְיוֹן' in token)
+                verse_counts['Elyon']+=int('עֶלְיוֹן' in token and not definite_elyon_adjective)
             counts[ref]=verse_counts
     return counts
+
+def note_has_raw_text_anchor(note,raw_segments):
+    """Whether the note has a marker or a matchable heading in its anchored verses."""
+    anchors=[(verse(start),verse(end)) for start,end in note['anchors']]
+    candidates=[text for first,last,text in raw_segments
+                if any(first<=anchor_end and last>=anchor_start
+                       for anchor_start,anchor_end in anchors)]
+    if not candidates:return False
+    if note_has_association_term(note['term']):
+        if any(add_note_marker(text,note['term'],note['ordinal'],fallback=False) is not None
+               for text in candidates):
+            return True
+    reference_counts=inline_reference_counts(candidates)
+    marker_number=note_reference_number(note['term'])
+    reference_numbers=({marker_number} if marker_number is not None else set(note['ordinals']))
+    if any(reference_counts.get(number,0) for number in reference_numbers):
+        return True
+    if any(re.search(r'\[(?:\d+|[A-Za-z])\]|[⁰¹²³⁴⁵⁶⁷⁸⁹]+',text) or footnote_symbol_positions(text)
+           for text in candidates):
+        return True
+    return False
 
 def collect_validation_findings(db,translation_id,raw,source_counts=None,lang='hebrew'):
     """Return failing checks and their individual details for one translation."""
     failures={key:[] for key in VALIDATION_CHECKS}
     spans=db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
         WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
+    unit=db.execute('SELECT start_verse FROM translations WHERE id=?',(translation_id,)).fetchone()
     notes=group_anchored_notes(db.execute('''SELECT ordinal,start_verse,end_verse,term,note FROM notes
         WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall())
-    raw_counts=inline_reference_counts(segment[2] for segment in raw_verse_segments(raw or ''))
-    indexed_counts=inline_reference_counts(text for _,_,text in spans)
+    raw_segments=raw_verse_segments(raw or '',unit[0] if unit else None)
+    anchored_notes={note['ordinal']:note_has_raw_text_anchor(note,raw_segments) for note in notes}
     indexed_spans=[(start,end,text) for start,end,text in spans]
     display_spans=split_spans_by_raw_verses(raw or '',indexed_spans)
     restore_note_emphasis(raw or '',notes)
-    display_spans,_,_=prepare_note_markers(display_spans,notes,raw=raw or '')
-    rendered_counts=inline_reference_counts(text for _,_,text in display_spans)
-    note_numbers={ordinal for note in notes for ordinal in note['ordinals']}
-    for number in sorted(set(raw_counts)|set(indexed_counts)|set(rendered_counts)|note_numbers):
-        raw_count=raw_counts.get(number,0)
-        indexed_count=indexed_counts.get(number,0)
-        rendered_count=rendered_counts.get(number,0)
-        if number not in note_numbers and (raw_count or indexed_count or rendered_count):
-            failures['footnote_unindexed_reference'].append(
-                f'Marker {number}: {rendered_count} rendered reference(s), but no matching note is stored.')
-        elif number in note_numbers and rendered_count==0:
-            failures['footnote_missing_reference'].append(f'Note {number}: no reference is rendered in the text.')
-        elif raw_count and indexed_count>raw_count:
-            failures['footnote_duplicate_index'].append(
-                f'Marker {number}: {indexed_count} indexed reference(s) but {raw_count} in raw text.')
-        elif rendered_count>(raw_count or indexed_count or 1):
-            failures['footnote_duplicate_render'].append(
-                f'Marker {number}: {rendered_count} rendered reference(s), more than the source/index supports.')
-        elif raw_count>indexed_count and rendered_count<raw_count:
+    start=unit[0] if unit else (display_spans[0][0] if display_spans else None)
+    preamble=extract_preverse_text(raw or '',start,display_spans) if start else ''
+    display_spans,positions,display_preamble=prepare_note_markers(
+        display_spans,notes,preamble,start,raw=raw or '')
+    # Count references through the same Markdown renderer used by the reader.
+    # A private marker between paired asterisks can be swallowed by a flat
+    # regex scan as italic text even though inline rendering recurses into it
+    # and emits the footnote link correctly.
+    notes.sort(key=lambda note:positions[note['ordinal']])
+    footnotes={}
+    for display,note in enumerate(notes,1):
+        ordinal=note['ordinal']
+        entry=(f'validation-footnote-{ordinal}',f'validation-footnote-ref-{ordinal}',display,ordinal)
+        footnotes[ordinal]=entry
+        if letter:=note_letter(note['term']):
+            footnotes[f'letter:{letter}']=entry
+    rendered_counts={}
+    if display_preamble:
+        markdown_html(display_preamble,footnotes=footnotes,ref_counts=rendered_counts,
+                      allow_bold=False,allow_italic=False)
+    for _,_,text in display_spans:
+        markdown_html(text,footnotes=footnotes,ref_counts=rendered_counts,
+                      allow_bold=False,allow_italic=False)
+    # Multiple indexed entries with the same text/term can be grouped into one
+    # displayed note. That note keeps one canonical ordinal and may have several
+    # text anchors, so validate the canonical rendered marker only.
+    for display,number in enumerate((note['ordinal'] for note in notes),1):
+        rendered=rendered_counts.get(number,0)>0
+        if not rendered and anchored_notes.get(number):
             failures['footnote_missing_reference'].append(
-                f'Marker {number}: {rendered_count} rendered reference(s), but {raw_count} occur in raw text.')
+                f'Note {display}: its text anchor did not produce a numbered reference in the rendered text.')
+        elif not rendered:
+            failures['note_no_text_anchor'].append(
+                f'Note {display}: no numbered reference is present after preparing the text for display.')
 
     if lang=='hebrew':
-        source_totals={'YHWH':0,'Adonai':0,'Elyon':0}
-        for start,end,_ in spans:
-            if not source_counts:
-                break
-            lo,hi=verse(start),verse(end)
-            for ref,counts in source_counts.items():
-                address=verse(ref)
-                if lo<=address<=hi:
-                    for name in source_totals:source_totals[name]+=counts[name]
         if source_counts is None:
             failures['term_source_unavailable'].append('The Hebrew source file could not be read for terminology checks.')
-        translated='\n'.join(text for _,_,text in spans)
-        actual={
-            'YHWH':len(re.findall(r'\bYahweh\b',translated,re.IGNORECASE)),
-            'Adonai':len(re.findall(r'\bSovereign(?:[’\']s)?\b',translated,re.IGNORECASE)),
-            'Elyon':len(re.findall(r'\bMost\s+High\b',translated,re.IGNORECASE)),
-        }
-        for name,key,english in (('YHWH','term_yhwh','Yahweh'),
-                                 ('Adonai','term_adonai','Sovereign'),
-                                 ('Elyon','term_elyon','Most High')):
-            expected=source_totals[name]
-            found=actual[name]
-            if expected!=found:
-                failures[key].append(
-                    f'Hebrew source has {expected} occurrence(s); translation has {found} “{english}” rendering(s).')
+        else:
+            for start,end,text in display_spans:
+                lo,hi=verse(start),verse(end)
+                source_here={name:0 for name in GOD_NAME_RENDERINGS}
+                for ref,counts in source_counts.items():
+                    address=verse(ref)
+                    if lo<=address<=hi:
+                        for name in source_here:source_here[name]+=counts[name]
+                for name,rule in GOD_NAME_RENDERINGS.items():
+                    if not source_here[name]:continue
+                    allowed=bool(rule['allowed'].search(text or ''))
+                    archaic=rule['archaic'].search(text or '')
+                    if not allowed or archaic:
+                        problems=[]
+                        if not allowed:problems.append(f'no allowed “{rule["english"]}” form is present')
+                        if archaic:problems.append(f'disallowed competing form “{archaic.group(0)}” is present')
+                        failures[rule['check']].append(
+                            f'Hebrew source contains {name} at {start}–{end}, but '+ ' and '.join(problems)+'.')
     return {key:items for key,items in failures.items() if items}
 
-def refresh_validation_records(db):
+def refresh_validation_records(db,force_ids=None):
     """Persist check counts for the latest completed version of every chunk."""
+    force_ids=set(force_ids or ())
+    check_types=tuple(VALIDATION_CHECKS)
+    placeholders=','.join('?' for _ in check_types)
+    # Old check names can remain after a check is renamed or removed. Clear
+    # them before counting rows so they cannot break rendering or suppress a
+    # fresh validation pass for the current check set.
+    db.execute(f'DELETE FROM validation_results WHERE check_type NOT IN ({placeholders})',check_types)
+    db.commit()
     records=db.execute('''SELECT t.id,t.book,t.start_verse,t.end_verse,t.raw_translation,
           b.primary_language,b.source_file,t.updated_at
         FROM translations t LEFT JOIN app_books b ON b.book=t.book
@@ -1713,7 +2069,8 @@ def refresh_validation_records(db):
     for tid,book,start,end,raw,lang,source_file,translation_updated_at in records:
         stored=db.execute('''SELECT COUNT(*),MIN(check_version),MAX(check_version),MIN(checked_at)
             FROM validation_results WHERE translation_id=?''',(tid,)).fetchone()
-        if (stored[0]==len(VALIDATION_CHECKS) and stored[1]=='v1' and stored[2]=='v1'
+        if (tid not in force_ids and stored[0]==len(VALIDATION_CHECKS) and stored[1]==VALIDATION_CHECK_VERSION
+                and stored[2]==VALIDATION_CHECK_VERSION
                 and stored[3] and stored[3]>=translation_updated_at):
             continue
         source_counts=None
@@ -1740,7 +2097,7 @@ def refresh_validation_records(db):
                     error_count=excluded.error_count,overridden=excluded.overridden,
                     details_json=excluded.details_json,checked_at=excluded.checked_at,
                     check_version=excluded.check_version''',
-                    (tid,check_type,len(details),overridden,details_json,translator.utc(),'v1'))
+                    (tid,check_type,len(details),overridden,details_json,translator.utc(),VALIDATION_CHECK_VERSION))
 
 def validation_page(show_overridden=False,message='',book_filter=''):
     db=db_open()
@@ -1758,6 +2115,8 @@ def validation_page(show_overridden=False,message='',book_filter=''):
     rows=sorted(rows,key=lambda row:(book_order.get(row[1],len(book_order)),verse(row[2]),row[0],row[5]))
     chunks={}
     for tid,book,start,end,check_type,count,overridden,details_json in rows:
+        if check_type not in VALIDATION_CHECKS:
+            continue
         chunks.setdefault(tid,{'book':book,'start':start,'end':end,'checks':[]})['checks'].append(
             (check_type,count,bool(overridden),json.loads(details_json or '[]')))
     cards=[]
@@ -1781,10 +2140,28 @@ def validation_page(show_overridden=False,message='',book_filter=''):
 <input type="hidden" name="show_overridden" value="{int(show_overridden)}">
 <input type="hidden" name="book" value="{html.escape(book_filter,quote=True)}">
 <button type="submit">{action}</button></form>'''
+            retry_form=''
+            if check_type=='note_no_text_anchor':
+                retry_form=requery_form(item['book'],item['start'],item['end'],
+                                        f'{item["book"]} {item["start"]}-{item["end"]}')
+                retry_form=retry_form.replace('class="chunk-action"','class="validation-requery-form"')
             checks.append(f'<li class="failed-check"><div class="failed-check-heading"><strong>{html.escape(title)}</strong>'
-                          f'<span>{count} error(s)</span>{state}{form}</div><ul>{detail_html}</ul></li>')
+                          f'<span>{count} error(s)</span>{state}{form}</div><ul>{detail_html}</ul>{retry_form}</li>')
+        rerun_form=f'''<form method="post" action="/validation" class="validation-rerun-form">
+<input type="hidden" name="action" value="rerun_validation">
+<input type="hidden" name="translation_id" value="{tid}">
+<input type="hidden" name="show_overridden" value="{int(show_overridden)}">
+<input type="hidden" name="book" value="{html.escape(book_filter,quote=True)}">
+<button type="submit">Re-run validation</button></form>'''
+        invalidate_form=f'''<form method="post" action="/validation" class="validation-invalidate-form" onsubmit="return confirm('Invalidate this translation chunk? It will no longer be treated as complete.');">
+<input type="hidden" name="action" value="invalidate_chunk">
+<input type="hidden" name="translation_id" value="{tid}">
+<input type="hidden" name="show_overridden" value="{int(show_overridden)}">
+<input type="hidden" name="book" value="{html.escape(book_filter,quote=True)}">
+<button type="submit">Invalidate chunk</button></form>'''
         cards.append(f'<article class="validation-card"><header class="validation-card-header"><h2>{html.escape(ref)}</h2>'
-                     f'<a href="/validation/chunk?id={tid}">Show exact chunk</a></header>'
+                     f'<div class="validation-card-actions">{rerun_form}{invalidate_form}'
+                     f'<button type="button" class="chunk-preview-button" data-translation-id="{tid}">Show exact chunk</button></div></header>'
                      f'<ul class="failed-checks">{"".join(checks)}</ul></article>')
     show_value='0' if show_overridden else '1'
     show_query=urllib.parse.urlencode({'book':book_filter,'show_overridden':show_value})
@@ -1806,24 +2183,78 @@ def validation_page(show_overridden=False,message='',book_filter=''):
     empty=('No failed validation checks were found.' if show_overridden else
            'No unoverridden validation failures were found.')
     content=''.join(cards) if cards else f'<p class="empty-state">{empty}</p>'
+    chunk_dialog='''<dialog id="validation-chunk-dialog" class="validation-chunk-dialog" aria-labelledby="validation-chunk-title">
+<header><h2 id="validation-chunk-title">Translation chunk</h2><button type="button" class="validation-chunk-close">Close</button></header>
+<div id="validation-chunk-content" aria-live="polite"><p>Select “Show exact chunk” to load it here.</p></div></dialog>
+<script>
+(()=>{
+ const dialog=document.getElementById('validation-chunk-dialog');
+ const content=document.getElementById('validation-chunk-content');
+ const title=document.getElementById('validation-chunk-title');
+ let activeRequest=0;
+ async function loadChunk(id,request){
+   title.textContent='Translation chunk';content.innerHTML='<p>Loading chunk…</p>';
+   try{
+     const response=await fetch(`/validation/chunk?id=${encodeURIComponent(id)}&fragment=1`);
+     if(!response.ok)throw new Error(`Request failed (${response.status}).`);
+     const markup=await response.text();
+     if(request!==activeRequest)return;
+     content.innerHTML=markup;
+     const heading=content.querySelector('[data-chunk-title]');
+     if(heading)title.textContent=heading.textContent;
+     const editButton=content.querySelector('.raw-edit-toggle');
+     const editForm=content.querySelector('.raw-edit-form');
+     if(editButton&&editForm)editButton.addEventListener('click',()=>{
+       editForm.hidden=!editForm.hidden;editButton.setAttribute('aria-expanded',String(!editForm.hidden));
+       if(!editForm.hidden)editForm.querySelector('textarea').focus();
+     });
+     if(editForm)editForm.addEventListener('submit',async event=>{
+       event.preventDefault();
+       const saveButton=editForm.querySelector('[type="submit"]');
+       saveButton.disabled=true;saveButton.textContent='Saving…';
+       try{
+         const saved=await fetch('/validation',{method:'POST',body:new URLSearchParams(new FormData(editForm))});
+         if(!saved.ok)throw new Error((await saved.text())||`Save failed (${saved.status}).`);
+         await loadChunk(id,request);
+         const notice=document.createElement('p');notice.className='message';notice.textContent='Raw text saved.';content.prepend(notice);
+       }catch(error){saveButton.disabled=false;saveButton.textContent='Save raw text';let alert=editForm.querySelector('[role="alert"]');if(!alert){alert=document.createElement('p');alert.setAttribute('role','alert');editForm.prepend(alert);}alert.textContent=error.message;}
+     });
+   }catch(error){if(request===activeRequest)content.innerHTML=`<p role="alert">${error.message}</p>`;}
+ }
+ document.querySelectorAll('.chunk-preview-button').forEach(button=>button.addEventListener('click',async()=>{
+   const request=++activeRequest,id=button.dataset.translationId;
+   dialog.showModal();await loadChunk(id,request);
+ }));
+ dialog.querySelector('.validation-chunk-close').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
+})();
+</script>'''
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Translation validation</title><style>
 body{{font:16px/1.5 system-ui,sans-serif;max-width:960px;margin:28px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
 h1,h2{{color:#294737}}.validation-nav{{display:flex;justify-content:space-between;align-items:center;gap:14px}}
 .validation-nav a{{color:#294737}}.validation-card{{background:white;border:1px solid #dddccf;border-radius:12px;padding:14px 18px;margin:12px 0}}
-.validation-card-header{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}.validation-card h2{{font-size:1.15em;margin:0}}
+.validation-card-header{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}.validation-card h2{{font-size:1.15em;margin:0}}.validation-card-actions{{display:flex;align-items:center;gap:8px;flex-wrap:wrap}}.validation-rerun-form,.validation-invalidate-form{{margin:0}}.validation-invalidate-form button{{background:#7b3d36}}
 .validation-filter{{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0;padding:10px;background:#fff;border:1px solid #dddccf;border-radius:10px}}
 .validation-filter label{{display:flex;align-items:center;gap:8px}}.validation-filter select{{font:inherit;padding:6px 9px;border:1px solid #aaa;border-radius:7px}}
 .failed-checks,.failed-check ul{{padding-left:22px;margin:8px 0}}
 .failed-check{{margin:10px 0}}.failed-check-heading{{display:flex;align-items:center;gap:12px;flex-wrap:wrap}}
 .failed-check-heading>span,.override-state{{color:#7b3d36;font-size:.9em}}.override-state{{color:#4f6a45}}
-.override-form{{margin:0 0 0 auto}}button{{font:inherit;padding:5px 9px;border:1px solid #aaa;border-radius:7px;background:#294737;color:white}}
+.override-form{{margin:0 0 0 auto}}.validation-requery-form{{margin:8px 0}}.validation-requery-form button{{background:#5f4930}}
+.validation-card-header button,.validation-chunk-dialog button{{font:inherit;padding:5px 9px;border:1px solid #aaa;border-radius:7px;background:#294737;color:white;cursor:pointer}}
+.validation-chunk-dialog{{width:min(900px,calc(100vw - 28px));max-height:88dvh;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:16px;background:#f7f6f0;color:#242820;box-shadow:0 18px 60px #0005}}
+.validation-chunk-dialog::backdrop{{background:#17231dcc}}.validation-chunk-dialog>header{{display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:-16px;padding:8px 0;background:#f7f6f0}}
+.validation-chunk-dialog h2{{margin:0}}.validation-chunk-dialog .chunk-view{{background:white;border:1px solid #dddccf;border-radius:12px;padding:16px;margin:12px 0}}
+.validation-chunk-dialog .verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.4em;vertical-align:super}}.validation-chunk-dialog .verse-row{{margin:0 0 8px}}
+.validation-chunk-dialog .footnote{{padding:5px 0}}.validation-chunk-dialog .footnote p{{margin:.15em 0}}
+.raw-edit-toggle{{margin-top:10px}}.raw-edit-form[hidden]{{display:none}}.raw-edit-form{{margin-top:10px}}.raw-edit-form p{{font-size:.88em;color:#52615d;margin:.3em 0}}.raw-edit-form textarea{{display:block;box-sizing:border-box;width:100%;min-height:16em;margin:8px 0;padding:10px;font: .88em/1.45 ui-monospace,monospace;white-space:pre;overflow:auto}}
+button{{font:inherit;padding:5px 9px;border:1px solid #aaa;border-radius:7px;background:#294737;color:white;cursor:pointer}}
 .empty-state{{padding:14px;background:white;border-radius:10px}}.message{{padding:10px;background:#edf2e9;border-radius:8px}}
 </style><header class="validation-nav"><h1>Translation validation</h1><nav><a href="/translation">Translation service</a> · {show_link}</nav></header>
 <p>Only chunks with failed checks are listed. Overrides mark a finding as accepted without changing the text or check count.</p>
-{filter_form}{f'<p class="message">{html.escape(message)}</p>' if message else ''}{content}'''
+{filter_form}{f'<p class="message">{html.escape(message)}</p>' if message else ''}{content}{chunk_dialog}'''
 
-def validation_chunk_page(translation_id):
+def validation_chunk_page(translation_id,fragment=False):
     db=db_open()
     row=db.execute('''SELECT t.id,t.book,t.start_verse,t.end_verse,t.raw_translation
         FROM translations t WHERE t.id=? AND t.status='complete'
@@ -1832,6 +2263,7 @@ def validation_chunk_page(translation_id):
               AND latest.end_verse=t.end_verse AND latest.status='complete')''',
         (translation_id,)).fetchone()
     if not row:
+        if fragment:return '<p role="alert">This completed chunk is no longer current.</p>'
         return '<!doctype html><meta charset="utf-8"><title>Chunk unavailable</title><p>This completed chunk is no longer current.</p><p><a href="/validation">Back to validation</a></p>'
     tid,book,start,end,raw=row
     spans=[tuple(item) for item in db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
@@ -1861,7 +2293,7 @@ def validation_chunk_page(translation_id):
     footnotes={}
     for number,note in enumerate(notes,1):
         entry=(f'chunk-footnote-{tid}-{note["ordinal"]}',f'chunk-footnote-ref-{tid}-{note["ordinal"]}',number,note['ordinal'])
-        for source_ordinal in note['ordinals']:footnotes[source_ordinal]=entry
+        footnotes[note['ordinal']]=entry
         if letter:=note_letter(note['term']):footnotes[f'letter:{letter}']=entry
     refs={}
     preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=refs,
@@ -1878,16 +2310,29 @@ def validation_chunk_page(translation_id):
     label=f'{BOOK_FULL_NAMES.get(book,book)} {ch1}:{v1}'
     if (ch1,v1)!=(ch2,v2):label+=f'–{ch2}:{v2}'
     validation_url='/validation?'+urllib.parse.urlencode({'book':book})
+    preamble_block=f'<div class="unit-heading">{preamble_html}</div>' if preamble_html else ''
+    notes_block=f'<h2>Notes</h2>{note_html}' if notes else ''
+    raw_editor=(f'<button type="button" class="raw-edit-toggle" aria-expanded="false">Edit raw text</button>'
+                f'<form method="post" action="/validation" class="raw-edit-form" hidden>'
+                f'<input type="hidden" name="action" value="save_raw_translation">'
+                f'<input type="hidden" name="translation_id" value="{tid}">'
+                f'<input type="hidden" name="book" value="{html.escape(book,quote=True)}">'
+                f'<p>Edit the raw response to place footnote markers. Other translation text and indexing data are not changed.</p>'
+                f'<textarea name="raw_translation" aria-label="Raw translation text" spellcheck="false">{html.escape(raw or "")}</textarea>'
+                f'<button type="submit">Save raw text</button></form>')
+    chunk_markup=(f'<h3 data-chunk-title>{html.escape(label)}</h3>'
+                  f'<section class="chunk-view">{preamble_block}{"".join(verse_html)}{notes_block}</section>'
+                  f'{raw_editor}')
+    if fragment:return chunk_markup
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(label)} · Translation chunk</title><style>
 body{{font:17px/1.6 system-ui,sans-serif;max-width:900px;margin:28px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
-h1,h2{{color:#294737}}nav{{margin-bottom:16px}}nav a{{color:#294737}}.chunk-view,.raw-view{{background:white;border:1px solid #dddccf;border-radius:12px;padding:16px;margin:12px 0}}
+h1,h2{{color:#294737}}nav{{margin-bottom:16px}}nav a{{color:#294737}}.chunk-view{{background:white;border:1px solid #dddccf;border-radius:12px;padding:16px;margin:12px 0}}
 .verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.4em;vertical-align:super}}.verse-row{{margin:0 0 8px}}
 .unit-heading{{padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 6px}}
-.footnote{{padding:5px 0}}.footnote p{{margin:.15em 0}}.raw-view summary{{cursor:pointer;font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto}}
+.footnote{{padding:5px 0}}.footnote p{{margin:.15em 0}}
 </style><nav><a href="{validation_url}">← Back to {html.escape(BOOK_FULL_NAMES.get(book,book))} validation</a> · <a href="/validation">All validation</a></nav>
-<h1>{html.escape(label)}</h1><section class="chunk-view">{f'<div class="unit-heading">{preamble_html}</div>' if preamble_html else ''}{''.join(verse_html)}{f'<h2>Notes</h2>{note_html}' if notes else ''}</section>
-<details class="raw-view"><summary>Show raw received text</summary><pre>{html.escape(raw or '')}</pre></details>'''
+<h1>{html.escape(label)}</h1>{chunk_markup}'''
 
 def page(book='Gen',ref='',message=''):
     esc=html.escape
@@ -1904,7 +2349,7 @@ button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-s
 </style><h1>Scripture Translation</h1><p class="muted">Sign in with ChatGPT to use your plan. Complete original-language translation units are kept intact.</p>
 <p><a href="/">Reader</a> · <a href="/validation">Validation</a></p>
 <form id="translation-form" method="post" action="/translation">{auth}
-<label>Passage reference <input name="ref" value="{esc(ref)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1 · Jn next" required></label>
+<label>Passage reference <input name="ref" value="{esc(ref)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1 · Jn next · Gen invalid" required></label>
 <button name="action" value="translate">Get Translations</button></form>
 <div id="translation-results" aria-live="polite">{message}</div>
 <script>
@@ -2065,15 +2510,15 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     personal_notes_markup,personal_notes_script=reader_note_ui(book,chapter)
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(book_title)} {chapter} · Reader</title><style>
-body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 18px;height:calc(100vh - 48px);height:calc(100dvh - 48px);display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
+body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc(24px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));padding:0 18px;height:calc(100vh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100dvh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
 h1,h2,h3{{color:#294737}}.bar,.nav{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}
 form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}}select,button{{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}}
 button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.reader-header h1{{font-size:2em;line-height:1.15;margin:0}}.reader-header>a{{font-size:.86em;white-space:nowrap}}
-.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
+.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
 .reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.84em;white-space:nowrap;text-decoration:none}}.reader-navigation .nav-placeholder{{opacity:.38;cursor:default}}
-.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}.reader-control-spacer{{flex:0 0 12px}}
+.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
 .reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}
-.reader-navigation .contents-button{{background:#fff;color:#294737;margin-left:2px}}.contents-dialog{{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}
+.reader-navigation .contents-button{{background:#fff;color:#294737}}.contents-dialog{{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}
 .contents-dialog::backdrop{{background:#17231dcc}}.contents-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.contents-heading h2{{margin:0;color:#294737}}
 .contents-heading .contents-close{{background:#f7f6f0;color:#294737}}.contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}
 .contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px}}
@@ -2081,16 +2526,16 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
 .panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em;cursor:pointer;border-radius:2px}}.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{{background:#e7eee6;outline:2px solid #91a988;outline-offset:2px}}
 .psalm-stanza{{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}}.psalm-stanza span[lang="he"]{{font-size:1.3em;font-weight:700}}
-.reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote p{{margin:.2em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}
+.reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote:last-child{{border-bottom:0;padding-bottom:0}}.footnote p{{margin:.2em 0}}.footnote:last-child p:last-child{{margin-bottom:0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}
 .verse-row,.unit-heading,.footnote{{user-select:text;-webkit-user-select:text}}
-.reader-note-mark{{display:inline-block;vertical-align:super;position:relative;z-index:1;border:0;border-radius:4px;padding:0 2px;margin:0 1px;background:#f1e5c7;color:#76520e;font-size:.72em;line-height:1.2;cursor:pointer}}
+.reader-note-mark{{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:#125f5b;font-size:.78em;font-weight:600;line-height:0;cursor:pointer}}
 .reader-note-dialog{{position:fixed;inset: max(18px,env(safe-area-inset-top,0px)) 0 auto;margin:0 auto;width:min(560px,calc(100vw - 32px));max-height:48dvh;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:16px;background:#fff;color:#242820;box-shadow:0 18px 60px #0005}}
 .reader-note-dialog::backdrop{{background:#17231d88}}.reader-note-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.reader-note-heading h2{{font-size:1.15em;margin:0;color:#294737}}.reader-note-close{{background:#f7f6f0;color:#294737;padding:5px 9px}}
 .reader-note-dialog textarea{{display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:25dvh;margin:12px 0;resize:vertical;font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#242820}}
 .reader-note-display{{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}}.reader-note-actions{{display:flex;gap:8px;flex-wrap:wrap}}.reader-note-actions button{{padding:6px 10px;font-size:.86em}}.reader-note-actions #reader-note-delete{{background:#7b3d36}}
-@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.contents-groups ul{{grid-template-columns:repeat(2,minmax(0,1fr))}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}.reader-notes{{padding-bottom:calc(16px + max(28px,env(safe-area-inset-bottom,0px)))}}}}
-</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1>{translation_link}</header>
-<form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button>{contents_button}</div>{nxt}</form>
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.contents-groups ul{{grid-template-columns:repeat(2,minmax(0,1fr))}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+{CLEAR_MODERN_CSS}{CLEAR_MODERN_CONTROLS_CSS}</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1>{translation_link}</header>
+<form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{contents_button}{nxt}</form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text">{''.join(item[1] for item in segments) or '<p>No translation is available yet.</p>'}</section>
 <aside class="panel reader-notes" aria-label="Notes">{''.join(notes) or '<p>No notes for this chapter.</p>'}</aside></main>{contents_dialog}
 <script>
@@ -2104,11 +2549,11 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
  contentsDialog.addEventListener('click',event=>{{if(event.target===contentsDialog)contentsDialog.close();}});
  const notePane=document.querySelector('.reader-notes');
  const verses=[...reading.querySelectorAll('.verse-row[data-verse]')];
- const noteList=[...notePane.querySelectorAll('.footnote[data-verse]')];
  const initialVerse={initial_verse if initial_verse is not None else 'null'};
  let current=null,frame=0;
  function syncNotes(){{
-   frame=0;if(!verses.length||!noteList.length)return;
+   frame=0;if(!verses.length)return;
+   const noteList=[...notePane.querySelectorAll('.footnote[data-verse]')];if(!noteList.length)return;
    const top=reading.getBoundingClientRect().top+reading.clientTop;
    const row=verses.find(item=>item.getBoundingClientRect().bottom>top+1)||verses[verses.length-1];
    const [chapterNo,verseNo]=row.dataset.verse.split(':').map(Number);
@@ -2118,6 +2563,7 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
  }}
  reading.addEventListener('scroll',()=>{{if(!frame)frame=requestAnimationFrame(syncNotes);}},{{passive:true}});
  window.addEventListener('resize',syncNotes,{{passive:true}});
+ window.addEventListener('reader-notes-updated',()=>{{current=null;syncNotes();}});
  if(initialVerse!==null){{const row=verses.find(item=>{{const [c,v]=item.dataset.verse.split(':').map(Number);const [ec,ev]=(item.dataset.endVerse||item.dataset.verse).split(':').map(Number);return (c<{chapter}||(c==={chapter}&&v<=initialVerse))&&(ec>{chapter}||(ec==={chapter}&&ev>=initialVerse));}});if(row)reading.scrollTop+=row.getBoundingClientRect().top-(reading.getBoundingClientRect().top+reading.clientTop);}}
  syncNotes();
 }})();
@@ -2131,21 +2577,21 @@ def reader_error_page(book,chapter,reference_value,message):
     contents_button,contents_dialog=reader_contents_markup(db_open())
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(book_title)} {chapter} · Reader</title><style>
-body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto;padding:0 18px;height:calc(100vh - 48px);height:calc(100dvh - 48px);display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
+body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc(24px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));padding:0 18px;height:calc(100vh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100dvh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
 h1{{color:#294737}}.bar,.nav{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}
 form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}}input,button{{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}}
 button{{background:#294737;color:white;cursor:pointer}}.reader-header{{flex:0 0 auto;gap:8px}}.reader-header h1{{font-size:2em;line-height:1.15;margin:0}}.reader-header>a{{font-size:.86em;white-space:nowrap}}
-.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
+.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
 .reader-navigation .nav-placeholder{{font-size:.84em;white-space:nowrap;opacity:.38;cursor:default}}.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
-.reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}.reader-control-spacer{{flex:0 0 12px}}.reader-navigation .contents-button{{background:#fff;color:#294737;margin-left:2px}}
+.reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}.reader-navigation .contents-button{{background:#fff;color:#294737}}
 .contents-dialog{{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}.contents-dialog::backdrop{{background:#17231dcc}}
 .contents-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.contents-heading h2{{margin:0;color:#294737}}.contents-heading .contents-close{{background:#f7f6f0;color:#294737}}
 .contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}.contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px}}.contents-groups a{{color:#294737;text-decoration:none}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
 .panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.reader-error{{padding:14px 16px;border:1px solid #c9b9a5;border-radius:12px;background:#fff}}.reader-error p{{margin:0}}
-@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}.reader-notes{{padding-bottom:calc(16px + max(28px,env(safe-area-inset-bottom,0px)))}}}}
-</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><a href="/translation">Translation service</a></header>
-<form class="nav reader-navigation" method="get" action="/reader"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{safe_reference}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button>{contents_button}</div><span class="nav-placeholder" aria-disabled="true">Next →</span></form>
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+{CLEAR_MODERN_CSS}{CLEAR_MODERN_CONTROLS_CSS}</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><a href="/translation">Translation service</a></header>
+<form class="nav reader-navigation" method="get" action="/reader"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{safe_reference}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{contents_button}<span class="nav-placeholder" aria-disabled="true">Next →</span></form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="reader-error" role="alert"><p>{safe_message}</p></div></section><aside class="panel reader-notes" aria-label="Notes"></aside></main>{contents_dialog}
 <script>const d=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>d.showModal());d.querySelector('.contents-close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{{if(e.target===d)d.close()}});</script>'''
 
@@ -2158,7 +2604,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 reference=query.get('ref',[''])[0].strip()
                 if reference:
-                    book,chapter,initial_verse,_=parse_passage_reference(reference)
+                    book,chapter,initial_verse,_=parse_reader_reference(reference)
                 else:
                     chapter=int(query.get('chapter',['1'])[0]);initial_verse=None
                 if book not in BOOKS:
@@ -2182,7 +2628,8 @@ class Handler(BaseHTTPRequestHandler):
             query=urllib.parse.parse_qs(parsed.query)
             try:translation_id=int(query.get('id',['0'])[0])
             except ValueError:translation_id=0
-            body=validation_chunk_page(translation_id).encode()
+            fragment=query.get('fragment',['0'])[0]=='1'
+            body=validation_chunk_page(translation_id,fragment=fragment).encode()
             self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
         self.send_error(404)
     def do_POST(self):
@@ -2190,6 +2637,40 @@ class Handler(BaseHTTPRequestHandler):
         ref=form.get('ref',[''])[0].strip();book=form.get('book',['Gen'])[0]
         try:
             action=form.get('action',['translate'])[0]
+            if action=='invalidate_chunk':
+                translation_id=int(form.get('translation_id',['0'])[0])
+                show_overridden=form.get('show_overridden',['0'])[0]=='1'
+                book_filter=form.get('book',[''])[0]
+                db=db_open()
+                with db:
+                    current=db.execute('''SELECT book FROM translations t
+                        WHERE t.id=? AND t.status='complete'
+                          AND t.id=(SELECT MAX(latest.id) FROM translations latest
+                            WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+                              AND latest.end_verse=t.end_verse AND latest.status='complete')''',
+                        (translation_id,)).fetchone()
+                    if not current:
+                        raise ValueError('This completed chunk is no longer current; reload validation.')
+                    db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=? WHERE id=?''',
+                               (VALIDATION_INVALIDATION_REASON,translator.utc(),translation_id))
+                body=validation_page(show_overridden,'Chunk invalidated. It can now be translated again from the Translation service.',book_filter).encode()
+                self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
+            if action=='rerun_validation':
+                translation_id=int(form.get('translation_id',['0'])[0])
+                show_overridden=form.get('show_overridden',['0'])[0]=='1'
+                book_filter=form.get('book',[''])[0]
+                db=db_open()
+                current=db.execute('''SELECT book FROM translations t
+                    WHERE t.id=? AND t.status='complete'
+                      AND t.id=(SELECT MAX(latest.id) FROM translations latest
+                        WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+                          AND latest.end_verse=t.end_verse AND latest.status='complete')''',
+                    (translation_id,)).fetchone()
+                if not current:
+                    raise ValueError('This completed chunk is no longer current; reload validation.')
+                refresh_validation_records(db,force_ids={translation_id})
+                body=validation_page(show_overridden,'Validation re-run for this chunk.',book_filter).encode()
+                self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
             if action=='set_validation_override':
                 translation_id=int(form.get('translation_id',['0'])[0])
                 check_type=form.get('check_type',[''])[0]
@@ -2205,6 +2686,25 @@ class Handler(BaseHTTPRequestHandler):
                 book_filter=form.get('book',[''])[0]
                 body=validation_page(show_overridden,'Validation override saved.',book_filter).encode()
                 self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
+            if action=='save_raw_translation':
+                translation_id=int(form.get('translation_id',['0'])[0])
+                raw_text=form.get('raw_translation',[''])[0]
+                submitted_book=form.get('book',[''])[0]
+                if not raw_text.strip():
+                    raise ValueError('Raw text cannot be empty.')
+                db=db_open()
+                with db:
+                    current=db.execute('''SELECT book FROM translations t
+                        WHERE t.id=? AND t.status='complete'
+                          AND t.id=(SELECT MAX(latest.id) FROM translations latest
+                            WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+                              AND latest.end_verse=t.end_verse AND latest.status='complete')''',
+                        (translation_id,)).fetchone()
+                    if not current or current[0]!=submitted_book:
+                        raise ValueError('This completed chunk is no longer current; reload validation and open it again.')
+                    db.execute('UPDATE translations SET raw_translation=?,updated_at=? WHERE id=?',
+                               (raw_text,translator.utc(),translation_id))
+                self.send_response(204);self.end_headers();return
             if form.get('action',['translate'])[0]=='signin':
                 ChatGPTPlan(PROFILE).sign_in()
                 msg='Signed in with ChatGPT. You can now request translations.'
@@ -2250,26 +2750,38 @@ class Handler(BaseHTTPRequestHandler):
                 if not stored:raise ValueError('This chunk has no stored raw translation to re-index.')
                 run_units(book,rows,tsv,lang,reindex_id=stored[0],preserve_notes=True)
             else:
-                next_match=re.fullmatch(r'(.+?)\s+next\s*',ref,re.IGNORECASE)
-                if next_match:
-                    book,_,_,_=parse_passage_reference(next_match.group(1)+' 1')
-                    corpus_for(book)
-                    db=db_open()
-                    unit=next_unfinished_unit(db,book)
-                    if not unit:raise ValueError(f'All translation units for {book} are complete.')
-                    ref=f'{book} {unit[1]}-{unit[2]}'
-                book,chapter,start_verse,end=parse_passage_reference(ref)
-                if book not in BOOKS:raise ValueError(f'{book} is recognized, but this translation service currently supports only its configured canonical books.')
-                units,tsv,lang=corpus_for(book)
-                chapter_verses={}
-                with tsv.open(encoding='utf-8',newline='') as source:
-                    for row in csv.DictReader(source,delimiter='\t'):
-                        address=verse(row['ref']);chapter_verses.setdefault(address[0],[]).append(address[1])
-                available_refs={(ch,v) for ch,verses in chapter_verses.items() for v in verses}
-                start,end=resolve_translation_range(book,chapter,start_verse,end,chapter_verses)
-                selected_ref=f'{start[0]}:{start[1]}-{end[0]}:{end[1]}'
-                db=db_open();rows=selected_units(db,book,selected_ref)
-                run_units(book,rows,tsv,lang)
+                invalid_match=re.fullmatch(r'(.+?)\s+invalid\s*',ref,re.IGNORECASE)
+                if invalid_match:
+                    book,_,_,_=parse_passage_reference(invalid_match.group(1)+' 1')
+                    if book not in BOOKS:
+                        raise ValueError(f'{book} is recognized, but this translation service currently supports only its configured canonical books.')
+                    _,tsv,lang=corpus_for(book)
+                    db=db_open();rows=invalidated_units(db,book)
+                    if not rows:raise ValueError(f'No chunks marked invalid for {book}.')
+                    with tsv.open(encoding='utf-8',newline='') as source:
+                        available_refs={verse(row['ref']) for row in csv.DictReader(source,delimiter='\t')}
+                    run_units(book,rows,tsv,lang,force=True,allow_gaps=True)
+                else:
+                    next_match=re.fullmatch(r'(.+?)\s+next\s*',ref,re.IGNORECASE)
+                    if next_match:
+                        book,_,_,_=parse_passage_reference(next_match.group(1)+' 1')
+                        corpus_for(book)
+                        db=db_open()
+                        unit=next_unfinished_unit(db,book)
+                        if not unit:raise ValueError(f'All translation units for {book} are complete.')
+                        ref=f'{book} {unit[1]}-{unit[2]}'
+                    book,chapter,start_verse,end=parse_passage_reference(ref)
+                    if book not in BOOKS:raise ValueError(f'{book} is recognized, but this translation service currently supports only its configured canonical books.')
+                    units,tsv,lang=corpus_for(book)
+                    chapter_verses={}
+                    with tsv.open(encoding='utf-8',newline='') as source:
+                        for row in csv.DictReader(source,delimiter='\t'):
+                            address=verse(row['ref']);chapter_verses.setdefault(address[0],[]).append(address[1])
+                    available_refs={(ch,v) for ch,verses in chapter_verses.items() for v in verses}
+                    start,end=resolve_translation_range(book,chapter,start_verse,end,chapter_verses)
+                    selected_ref=f'{start[0]}:{start[1]}-{end[0]}:{end[1]}'
+                    db=db_open();rows=selected_units(db,book,selected_ref)
+                    run_units(book,rows,tsv,lang)
             cards=[]
             quote_state=(job_quote_state_before(db,min(verse(row[1]) for row in rows))
                          if book=='Job' and rows else [])
@@ -2310,7 +2822,7 @@ class Handler(BaseHTTPRequestHandler):
                 for display,n in enumerate(notes,1):
                     ordinal=n['ordinal']
                     entry=(f'footnote-{tid}-{ordinal}',f'footnote-ref-{tid}-{ordinal}',display,ordinal)
-                    for source_ordinal in n['ordinals']:footnotes[source_ordinal]=entry
+                    footnotes[ordinal]=entry
                     if letter:=note_letter(n['term']):footnotes[f'letter:{letter}']=entry
                 ref_counts={}
                 preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=ref_counts,allow_bold=False,allow_italic=False) if display_preamble else ''
@@ -2327,6 +2839,9 @@ class Handler(BaseHTTPRequestHandler):
                 cards.append(f'<article class="card"><header class="chunk-header"><h2>{html.escape(heading)}</h2><div class="chunk-actions">{raw_button}{index_button}{reindex}{action}</div></header>{raw_panel}{index_panel}{("<div class=\"unit-heading\">"+preamble_html+"</div>") if preamble_html else ""}{"".join(verse_parts)}{("<h3 class=\"notes-title\">Notes</h3><div class=\"footnotes\">"+note_items+"</div>") if notes else ""}</article>')
             msg=''.join(cards)
         except Exception as e:
+            if form.get('action',[''])[0]=='save_raw_translation':
+                body=str(e).encode()
+                self.send_response(400);self.send_header('Content-Type','text/plain; charset=utf-8');self.end_headers();self.wfile.write(body);return
             msg=f'<p class="card">{html.escape(str(e))}</p>'
         body=page(book,ref,msg).encode()
         self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body)
