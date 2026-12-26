@@ -339,7 +339,7 @@ def clean_note_text(text,remove_bare_marker=False):
 def verse_only_note_header(text):
     text=clean_note_text(text).strip().strip('*_').strip()
     return bool(re.fullmatch(
-        r'(?i)(?:verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
+        r'(?i)(?:(?:in\s+)?verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
         r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]?',text))
 
 def strip_leading_verse_note_header(text):
@@ -347,7 +347,7 @@ def strip_leading_verse_note_header(text):
     wrapped=re.match(r'^(?:\*\*|__)(.+?)(?:\*\*|__)(?=\s|[.:]|$)',text)
     if wrapped:text=wrapped.group(1)+text[wrapped.end():]
     match=re.match(
-        r'(?i)^(?:verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
+        r'(?i)^(?:(?:in\s+)?verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
         r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]\s*',text)
     return text[match.end():].lstrip() if match else text
 
@@ -394,6 +394,7 @@ def db_open():
 REQUESTED_UNIT_OVERRIDES={
     'Gen':[('1:1','1:5'),('1:6','1:8'),('1:9','1:13'),
            ('1:14','1:19'),('1:20','1:23')],
+    'John':[('1:1','1:13')],
     '1Chr':[('1:1','1:23'),('1:24','1:42'),('2:1','2:20'),
             ('2:27','2:55'),('3:1','3:9'),('5:27','5:41'),
             ('6:1','6:15'),('6:16','6:34'),('6:35','6:66'),
@@ -2087,7 +2088,7 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
 .reader-note-dialog::backdrop{{background:#17231d88}}.reader-note-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.reader-note-heading h2{{font-size:1.15em;margin:0;color:#294737}}.reader-note-close{{background:#f7f6f0;color:#294737;padding:5px 9px}}
 .reader-note-dialog textarea{{display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:25dvh;margin:12px 0;resize:vertical;font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#242820}}
 .reader-note-display{{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}}.reader-note-actions{{display:flex;gap:8px;flex-wrap:wrap}}.reader-note-actions button{{padding:6px 10px;font-size:.86em}}.reader-note-actions #reader-note-delete{{background:#7b3d36}}
-@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.contents-groups ul{{grid-template-columns:repeat(2,minmax(0,1fr))}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.contents-groups ul{{grid-template-columns:repeat(2,minmax(0,1fr))}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}.reader-notes{{padding-bottom:calc(16px + max(28px,env(safe-area-inset-bottom,0px)))}}}}
 </style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1>{translation_link}</header>
 <form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button>{contents_button}</div>{nxt}</form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text">{''.join(item[1] for item in segments) or '<p>No translation is available yet.</p>'}</section>
@@ -2142,7 +2143,7 @@ button{{background:#294737;color:white;cursor:pointer}}.reader-header{{flex:0 0 
 .contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}.contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 12px}}.contents-groups a{{color:#294737;text-decoration:none}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
 .panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.reader-error{{padding:14px 16px;border:1px solid #c9b9a5;border-radius:12px;background:#fff}}.reader-error p{{margin:0}}
-@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto 12px;height:calc(100vh - var(--reader-top-gap) - 12px);height:calc(100dvh - var(--reader-top-gap) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.reader-control-spacer{{flex-basis:8px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}.reader-notes{{padding-bottom:calc(16px + max(28px,env(safe-area-inset-bottom,0px)))}}}}
 </style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><a href="/translation">Translation service</a></header>
 <form class="nav reader-navigation" method="get" action="/reader"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{safe_reference}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button>{contents_button}</div><span class="nav-placeholder" aria-disabled="true">Next →</span></form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="reader-error" role="alert"><p>{safe_message}</p></div></section><aside class="panel reader-notes" aria-label="Notes"></aside></main>{contents_dialog}

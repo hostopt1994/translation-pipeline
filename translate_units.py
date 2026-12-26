@@ -15,8 +15,18 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from chatgpt_plan import ChatGPTPlan, ResponseNotCompletedError
 
-DEFAULT_REASONING_EFFORT = "low"
-TEMPLATE = """Do a new translation of {reference} into contemporary English using {sources} as textual inputs. Rely on original-language sources, not on Greek translations of Hebrew original texts or Latin or English translations of either. However, you may use interpretive materials written by native speakers of that original language. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Do not consider the text input to be "biblical", but rather consider it to be an essentially communicative text. Avoid archaic renderings like "midst" and other archaic terms or grammatical constructions, but ensure the final result is entirely rendered in contemporary English grammar and terminology. Assume the reader is unfamiliar with theological ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. Do not prioritize brevity, traditional vocabulary, or superficial simplicity over fullness of meaning. Render "יהוה" as “Yahweh”, "אֲדֹנָי" as “Sovereign” or "the Sovereign", and "עֶלְיוֹן" as “Most High” or "the Most High". Do a pass to be sure that all English senses and meanings are justifiable as possible senses and meanings that the source text can really convey. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and concepts that would not be immediately familiar to a native English-speaker."""
+DEFAULT_REASONING_EFFORT = "medium"
+HEBREW_DIVINE_NAME_RULES = 'Render "יהוה" as “Yahweh”, "אֲדֹנָי" as “Sovereign” or "the Sovereign", and "עֶלְיוֹן" as “Most High” or "the Most High".'
+ARAMAIC_DIVINE_NAME_RULES = 'Render מָרֵא and its forms as “Sovereign” or “the Sovereign” when they refer to God, and as “master” or a natural respectful title when they refer to a human. Render עִלָּאָה / עִלָּיָא and their forms as “Most High” or “the Most High” when used as a divine title. Render אֱלָהּ / אֱלָהָא as “God”.'
+GREEK_DIVINE_NAME_RULES = 'Render κύριος and its inflected forms as "Yahweh" when they clearly represent יהוה in a Hebrew-scripture quotation or allusion; otherwise "Sovereign" or "the Sovereign" in reference to supreme authority, "master" for human authority, "sir" for respectful address. Render δεσπότης as "Sovereign" or "the Sovereign" when it refers to God, and "master" otherwise. Render ὕψιστος as "Most High" or "the Most High" when it is a divine title, and by its ordinary sense, such as "highest" or "uppermost" otherwise.'
+# Aramaic portions of Ezra and Daniel, plus Jeremiah's Aramaic verse.
+ARAMAIC_RANGES = {
+    'Ezra': [((4,8),(6,18)),((7,12),(7,26))],
+    'Dan': [((2,4),(7,28))],
+    'Jer': [((10,11),(10,11))],
+}
+ARAMAIC_MIXED_LANGUAGE_VERSES = {'Dan': {(2,4)}}
+TEMPLATE = """Do a new translation of {reference} into contemporary English using {sources} as textual inputs. Rely on original-language sources, not on Greek translations of Hebrew original texts or Latin or English translations of either. However, you may use interpretive materials written by native speakers of that original language. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Do not consider the text input to be "biblical", but rather consider it to be an essentially communicative text. Avoid archaic renderings like "midst" and other archaic terms or grammatical constructions, but ensure the final result is entirely rendered in contemporary English grammar and terminology. Assume the reader is unfamiliar with theological ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. You  Do not prioritize brevity, traditional vocabulary, or superficial simplicity over fullness of meaning. {divine_name_rules} Do a pass to be sure that all English senses and meanings are justifiable as possible senses and meanings that the source text can really convey. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and connotations that would not be immediately familiar to a contemporary English-speaker. Notes are not technicalities or restatements of what the text already says clearly in English."""
 
 # Unambiguous built-in book aliases; unknown works require explicit --sources.
 NT = {"Matt","Mark","Luke","John","Acts","Rom","1Cor","2Cor","Gal","Eph","Phil","Col","1Thess","2Thess","1Tim","2Tim","Titus","Phlm","Heb","Jas","1Pet","2Pet","1John","2John","3John","Jude","Rev"}
@@ -203,6 +213,29 @@ def full_unit_reference(row):
     return fmt_ref(row['book'], row['start'], row['end'])
 
 
+def aramaic_coverage_for_unit(row):
+    book=row['book']
+    if book not in OT:return False,False
+    start,end=parse_verse(row['start']),parse_verse(row['end'])
+    ranges=ARAMAIC_RANGES.get(book,())
+    overlapping=[(low,high) for low,high in ranges if start<=high and end>=low]
+    includes_mixed_verse=any(start<=(chapter,verse)<=end
+                             for chapter,verse in ARAMAIC_MIXED_LANGUAGE_VERSES.get(book,set()))
+    entirely_aramaic=any(low<=start and end<=high for low,high in overlapping) and not includes_mixed_verse
+    return bool(overlapping),entirely_aramaic
+
+
+def divine_name_rules_for_unit(row):
+    """Select name/title instructions for every original language in this unit."""
+    book=row['book']
+    if book in NT:return GREEK_DIVINE_NAME_RULES
+    if book not in OT:return ''
+    contains_aramaic,entirely_aramaic=aramaic_coverage_for_unit(row)
+    rules=[] if entirely_aramaic else [HEBREW_DIVINE_NAME_RULES]
+    if contains_aramaic:rules.append(ARAMAIC_DIVINE_NAME_RULES)
+    return ' '.join(rules)
+
+
 def sources_for(book, override=None):
     if override: return override
     if book in NT: return 'SBL Greek and Robinson-Pierpont'
@@ -214,16 +247,34 @@ def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
 def cleanup_incomplete_for_completed_units(db):
-    """Remove unfinished attempts when the same book and verse range is complete."""
-    db.execute('''DELETE FROM translations
-        WHERE status IN ('pending','needs_review','translation_incomplete')
+    """Remove unfinished attempts when the same unit, prompt, and model are complete."""
+    ids=[row[0] for row in db.execute('''SELECT unfinished.id FROM translations AS unfinished
+        WHERE unfinished.status IN ('pending','needs_review','translation_incomplete')
           AND EXISTS (
             SELECT 1 FROM translations AS completed
-            WHERE completed.book=translations.book
-              AND completed.start_verse=translations.start_verse
-              AND completed.end_verse=translations.end_verse
+            WHERE completed.book=unfinished.book
+              AND completed.start_verse=unfinished.start_verse
+              AND completed.end_verse=unfinished.end_verse
+              AND completed.prompt_hash=unfinished.prompt_hash
+              AND completed.model=unfinished.model
               AND completed.status='complete'
-          )''')
+          )''')]
+    if not ids:return 0
+    placeholders=','.join('?' for _ in ids)
+    params=tuple(ids)
+    # Explicitly remove dependents before the parent. This also handles databases
+    # created by older app versions whose foreign-key cascade settings may differ.
+    db.execute(f'''DELETE FROM note_verses WHERE note_id IN
+        (SELECT id FROM notes WHERE translation_id IN ({placeholders}))''',params)
+    db.execute(f'DELETE FROM notes WHERE translation_id IN ({placeholders})',params)
+    db.execute(f'''DELETE FROM span_verses WHERE span_id IN
+        (SELECT id FROM spans WHERE translation_id IN ({placeholders}))''',params)
+    db.execute(f'DELETE FROM spans WHERE translation_id IN ({placeholders})',params)
+    tables={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'validation_results' in tables:
+        db.execute(f'DELETE FROM validation_results WHERE translation_id IN ({placeholders})',params)
+    db.execute(f'DELETE FROM translations WHERE id IN ({placeholders})',params)
+    return len(ids)
 
 
 def db_open(path):
@@ -503,7 +554,6 @@ def store_structure(db, tid, row, data, response_id,source_verses=None,preserve_
                 db.execute('INSERT INTO note_verses VALUES (?,?,?,?)',(note_id,row['book'],chapter,verse))
         db.execute('UPDATE translations SET status=?,structure_response_id=?,error=NULL,updated_at=? WHERE id=?',
                    ('complete',response_id,utc(),tid))
-        cleanup_incomplete_for_completed_units(db)
 
 
 def run(args):
@@ -520,8 +570,14 @@ def run(args):
         sources=sources_for(row['book'],args.sources)
         if row['book'] not in corpora:
             corpora[row['book']]=original_text_for_book(row['book'],args.primary_tsv) if not args.dry_run else (None,'dry-run')
-        original = ('[Original-language text fetched and attached during a real run]' if args.dry_run
-                    else text_for_unit(row,*corpora[row['book']]))
+        if args.dry_run:
+            original='[Original-language text fetched and attached during a real run]'
+        else:
+            corpus,source_name=corpora[row['book']]
+            contains_aramaic,entirely_aramaic=aramaic_coverage_for_unit(row)
+            if entirely_aramaic:source_name='Open Scriptures source edition (Biblical Aramaic text)'
+            elif contains_aramaic:source_name='Open Scriptures source edition (Hebrew and Biblical Aramaic text)'
+            original=text_for_unit(row,corpus,source_name)
         if row['book'] in NT and not args.primary_tsv and not args.dry_run:
             if row['book'] not in rp_corpora:
                 rp_corpora[row['book']]=rp_for_book(row['book'],args.rp_file)
@@ -531,7 +587,9 @@ def run(args):
                                              parse_verse(row['start'])<=k<=parse_verse(row['end'])))
         # Never build a prompt from an arbitrary verse, an indexing span, or a truncated unit.
         assert row['reference'] == full_unit_reference(row)
-        prompt=TEMPLATE.format(reference=full_unit_reference(row),sources=sources)+'\n\n'+original
+        divine_name_rules=divine_name_rules_for_unit(row)
+        prompt=TEMPLATE.format(reference=full_unit_reference(row),sources=sources,
+                               divine_name_rules=divine_name_rules)+'\n\n'+original
         jobs.append((row,sources,prompt))
     if not args.dry_run:
         for book, (corpus, _) in corpora.items():
@@ -586,8 +644,10 @@ def run(args):
                 raw=plan_client.response({'model':plan_model,'reasoning':{'effort':args.reasoning_effort},
                     'input':[{'role':'user','content':prompt}]})
                 with db:
-                    db.execute('UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=NULL,updated_at=? WHERE id=?',
-                               (raw,None,'translated',utc(),tid))
+                    updated=db.execute('UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=NULL,updated_at=? WHERE id=?',
+                                       (raw,None,'translated',utc(),tid))
+                    if updated.rowcount!=1:
+                        raise RuntimeError('The queued translation record was removed during this request; retry this unit.')
                 print(f'  Translation stored ({len(raw)} characters)')
             else: raw=existing
             if args.no_index:
