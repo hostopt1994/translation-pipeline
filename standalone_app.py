@@ -2,6 +2,7 @@
 """Small local browser app for original-language Bible translation units."""
 from __future__ import annotations
 import csv
+from functools import wraps
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
 import io
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+import threading
 import unicodedata
 import urllib.parse
 
@@ -20,9 +22,10 @@ from chatgpt_plan import ChatGPTPlan
 ROOT=Path(__file__).resolve().parent
 DATA=ROOT/'scripture_app_data'
 DB=ROOT/'translations.sqlite'
+REQUEST_DATABASES=threading.local()
 VALIDATION_INVALIDATION_REASON='Invalidated from the validation page.'
 PROFILE=DATA/'chatgpt_profile.json'
-BOOKS=segmenter.OT+segmenter.NT
+BOOKS=segmenter.OT+segmenter.NT+['Odyssey','AthPol']
 BOOK_FULL_NAMES={
     'Gen':'Genesis','Exod':'Exodus','Lev':'Leviticus','Num':'Numbers','Deut':'Deuteronomy',
     'Josh':'Joshua','Judg':'Judges','Ruth':'Ruth','1Sam':'1 Samuel','2Sam':'2 Samuel',
@@ -37,7 +40,8 @@ BOOK_FULL_NAMES={
     'Phil':'Philippians','Col':'Colossians','1Thess':'1 Thessalonians','2Thess':'2 Thessalonians',
     '1Tim':'1 Timothy','2Tim':'2 Timothy','Titus':'Titus','Phlm':'Philemon','Heb':'Hebrews',
     'Jas':'James','1Pet':'1 Peter','2Pet':'2 Peter','1John':'1 John','2John':'2 John',
-    '3John':'3 John','Jude':'Jude','Rev':'Revelation'
+    '3John':'3 John','Jude':'Jude','Rev':'Revelation','Odyssey':'Odyssey',
+    'AthPol':'Constitution of the Athenians'
 }
 EXTRA_BOOK_NAMES=('Tobit','Judith','Greek Esther','Wisdom of Solomon','Sirach','Baruch',
                   '1 Maccabees','2 Maccabees','1 Esdras','Prayer of Manasseh','Psalm 151',
@@ -307,28 +311,47 @@ def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True,allow_ital
 
 def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None,allow_bold=True,allow_italic=True):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
-    rendered=[];paragraph=[]
+    rendered=[];paragraph=[];list_items=[];list_kind=None;list_start=1
     def flush():
         if paragraph:
             rendered.append('<p>'+inline_markup('\n'.join(x.strip() for x in paragraph),footnotes,ref_counts,allow_bold,allow_italic)+'</p>')
             paragraph.clear()
+    def flush_list():
+        nonlocal list_kind,list_start
+        if list_items:
+            tag=list_kind
+            start_attr=f' start="{list_start}"' if tag=='ol' and list_start!=1 else ''
+            rendered.append(f'<{tag} class="translation-list"{start_attr}>'+
+                            ''.join('<li>'+item+'</li>' for item in list_items)+f'</{tag}>')
+            list_items.clear()
+        list_kind=None;list_start=1
     for raw in markdown.strip().splitlines():
         line=raw.rstrip()
-        if not line.strip(): flush();continue
+        if not line.strip(): flush();flush_list();continue
         m=re.match(r'^\s{0,3}(#{1,6})\s+(.+)$',line)
         if m:
-            flush();n=len(m.group(1));rendered.append(f'<h{n}>{inline_markup(m.group(2),footnotes,ref_counts,allow_bold,allow_italic)}</h{n}>');continue
+            flush();flush_list();n=len(m.group(1));rendered.append(f'<h{n}>{inline_markup(m.group(2),footnotes,ref_counts,allow_bold,allow_italic)}</h{n}>');continue
         m=re.match(r'^\s*[-*+]\s+(.+)$',line)
-        if m: flush();rendered.append('<p class="bullet">•  '+inline_markup(m.group(1),footnotes,ref_counts,allow_bold,allow_italic)+'</p>');continue
+        if m:
+            flush()
+            if list_kind!='ul':flush_list();list_kind='ul'
+            list_items.append(inline_markup(m.group(1),footnotes,ref_counts,allow_bold,allow_italic));continue
         m=re.match(r'^\s*(\d+[.)])\s+(.+)$',line)
-        if m: flush();rendered.append('<p>'+html.escape(m.group(1))+'  '+inline_markup(m.group(2),footnotes,ref_counts,allow_bold,allow_italic)+'</p>');continue
+        if m:
+            flush();number=int(m.group(1)[:-1])
+            if list_kind!='ol':flush_list();list_kind='ol';list_start=number
+            list_items.append(inline_markup(m.group(2),footnotes,ref_counts,allow_bold,allow_italic));continue
         m=re.match(r'^\s*>\s?(.*)$',line)
-        if m: flush();rendered.append('<blockquote>'+inline_markup(m.group(1),footnotes,ref_counts,allow_bold,allow_italic)+'</blockquote>');continue
-        if re.fullmatch(r'\s*(---+|___+|\*\*\*+)\s*',line): flush();rendered.append('<hr>');continue
+        if m: flush();flush_list();rendered.append('<blockquote>'+inline_markup(m.group(1),footnotes,ref_counts,allow_bold,allow_italic)+'</blockquote>');continue
+        if re.fullmatch(r'\s*(---+|___+|\*\*\*+)\s*',line): flush();flush_list();rendered.append('<hr>');continue
+        flush_list()
         paragraph.append(line)
-    flush()
+    flush();flush_list()
     if rendered and (prefix or suffix):
         def add_edge(block,value,at_start):
+            if re.match(r'<(?:ul|ol)\b',block):
+                if at_start:return '<p>'+value+'</p>'+block
+                return re.sub(r'</li>(</(?:ul|ol)>)$',lambda m:value+'</li>'+m.group(1),block)
             match=re.match(r'(<(?:p|h[1-6]|blockquote)(?:\s[^>]*)?>)(.*)(</(?:p|h[1-6]|blockquote)>)$',block,re.S)
             if not match:return block
             inner=(value+match.group(2)) if at_start else (match.group(2)+value)
@@ -351,6 +374,8 @@ def verse_only_note_header(text):
     text=clean_note_text(text).strip().strip('*_').strip()
     return bool(re.fullmatch(
         r'(?i)(?:(?:in\s+)?verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
+        r'\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–—]\s*\d+)?)+|'
+        r'\d+\s*[-–—]\s*\d+|'
         r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]?',text))
 
 def strip_leading_verse_note_header(text):
@@ -397,6 +422,8 @@ def render_note(number,term,body,identifier=None,ref_id=None):
 
 def db_open():
     db=translator.db_open(DB)
+    active_connections=getattr(REQUEST_DATABASES,'connections',None)
+    if active_connections is not None:active_connections.append(db)
     db.executescript('''CREATE TABLE IF NOT EXISTS app_units(
       book TEXT NOT NULL, unit INTEGER NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
       verses INTEGER NOT NULL, words INTEGER NOT NULL, boundary_type TEXT NOT NULL,
@@ -417,6 +444,25 @@ def db_open():
     db.commit()
     return db
 
+def close_request_databases(method):
+    """Close every SQLite connection opened while handling one HTTP request."""
+    @wraps(method)
+    def wrapped(self,*args,**kwargs):
+        previous=getattr(REQUEST_DATABASES,'connections',None)
+        owned=[]
+        REQUEST_DATABASES.connections=owned
+        try:
+            return method(self,*args,**kwargs)
+        finally:
+            for connection in reversed(owned):
+                try:connection.close()
+                except sqlite3.Error:pass
+            if previous is None:
+                try:del REQUEST_DATABASES.connections
+                except AttributeError:pass
+            else:REQUEST_DATABASES.connections=previous
+    return wrapped
+
 REQUESTED_UNIT_OVERRIDES={
     'Gen':[('1:1','1:5'),('1:6','1:8'),('1:9','1:13'),
            ('1:14','1:19'),('1:20','1:23')],
@@ -430,6 +476,7 @@ REQUESTED_UNIT_OVERRIDES={
             ('28:1','28:21')],
     '2Chr':[('3:1','3:17'),('4:1','4:22'),('5:1','5:10')],
     'Ezra':[('4:8','4:16'),('4:17','4:22'),('5:6','5:17'),('6:1','6:12'),('9:3','10:1')],
+    'Job':[('30:28','31:8')],
     'Jer':[('42:18','42:22'),('43:1','43:7'),('43:8','43:13'),('44:1','44:6')],
     'Lam':[('3:1','3:18')],
 }
@@ -580,9 +627,10 @@ def corpus_for(book):
                              OR start_verse='22:16' AND end_verse='23:8')''',
                       ('Replaced by 2 Kings units with 22:14–15 moved into the next chunk.',translator.utc()))
                 units=updated
-        if book not in ('Ps','Lev','Num','Deut','2Sam','1Kgs'):
+        if book not in ('Ps','Lev','Num','Deut','2Sam','1Kgs',*translator.LITERARY_SOURCES):
             units=merge_short_incomplete_units(db,book,units)
             return units,path,saved[0]
+        if book in translator.LITERARY_SOURCES:return units,path,saved[0]
         if book=='Ps':
             verses=segmenter.parse_tsv(path);breaks={}
         elif book=='Lev':
@@ -725,7 +773,11 @@ CONTINUING_QUOTE_CLOSERS={'Jer':{(2,28):'”',(3,17):'’”'}}
 CONTINUING_QUOTE_OPENINGS={'Jer':{(3,18):'“‘'}}
 QUOTE_BOUNDARY_OVERRIDES={'Jer':{(4,4):None,(4,7):'”',(7,15):None,(7,19):'”',
                                  (8,9):None,(8,15):'”',(8,16):None,
-                                 (9,6):None,(29,14):'”',(31,23):None}}
+                                 (9,6):None,(29,14):'”',(31,23):None},
+                           'Num':{(19,22):'”',(20,24):None,
+                                  (23,7):None,(23,10):'”',
+                                  (27,11):'”',(27,23):'”',(29,39):'’”',
+                                  (35,8):'”',(35,29):None}}
 
 def quote_closers(active):
     return ''.join('’' if opening=='‘' else '”' for opening in reversed(active))
@@ -762,6 +814,26 @@ def apply_quote_boundary_overrides(book,spans):
     if not overrides:return spans
     for span in spans:
         boundary=verse(span[1])
+        if book=='Num' and verse(span[0])==(34,2):
+            span[2]=span[2].replace('instructions: When you', 'instructions: ‘When you', 1)
+        if book=='Num' and boundary==(34,12):
+            span[2]=re.sub(r'”(?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])*\s*$)', '’”', span[2], count=1)
+        if book=='Num' and boundary==(35,34):
+            span[2]=re.sub(r'”(?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])*\s*$)', '’”', span[2], count=1)
+        if book=='Num' and boundary==(28,30):
+            span[2]=re.sub(r'’”(?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\]|\[[A-Za-z]\])*\s*$)', '', span[2], count=1)
+        if book=='Jer' and verse(span[0])==(47,7):
+            span[2]=re.sub(r'^(\s*)[“‘]', r'\1', span[2], count=1)
+        if book=='Jer' and boundary==(17,22):
+            span[2]=append_quote_closers(span[2],'”')
+        if book=='Jer' and boundary==(17,27):
+            span[2]=append_quote_closers(span[2],'”')
+        if book=='Jer' and boundary==(26,18):
+            span[2]=append_quote_closers(span[2],'’')
+        if book=='Jer' and boundary==(27,11):
+            span[2]=re.sub(r'”’”(?=(?:\ue000\d+\ue001|[⁰¹²³⁴⁵⁶⁷⁸⁹]|\[\d+\])*\s*$)', '’', span[2], count=1)
+        if book=='Jer' and boundary==(27,16):
+            span[2]=append_quote_closers(span[2],'”')
         if book=='Jer' and boundary==(29,4):
             text=span[2].lstrip()
             if not text.startswith('“'):text='“'+text
@@ -820,6 +892,13 @@ def normalize_quote_boundary_output(book,spans):
     """Render nested speech marks at Jeremiah 7:19 after verse-level repetition."""
     if book!='Jer':return spans
     for span in spans:
+        if verse(span[0])==(13,12):
+            span[2]=span[2].replace('‘When they say to you', '“When they say to you', 1)
+        if verse(span[0])==(27,9):
+            span[2]=span[2].replace('‘You will not serve the king of Babylon.’',
+                                    '“You will not serve the king of Babylon.”',1)
+        if verse(span[0]) in {(27,17),(27,18)}:
+            span[2]=re.sub(r'^(\s*)“‘‘', r'\1“‘', span[2], count=1)
         if verse(span[1])!=(7,19):continue
         text=span[2]
         text=text.replace('““But am I','“‘But am I',1)
@@ -943,13 +1022,16 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False):
                 text=text[:i]+'‘'+text[i+1:]
                 active.append('‘')
             elif char=='“' and not repeated_active_open:active.append('“')
-            elif char=='‘' and not repeated_active_open:active.append('‘')
+            elif char=='‘' and not repeated_active_open:
+                opening='“' if len(active)%2==0 else '‘'
+                if char!=opening:text=text[:i]+opening+text[i+1:]
+                active.append(opening)
             elif char=='”':
                 if active:
                     closing='’' if active[-1]=='‘' else '”'
                     if char!=closing:text=text[:i]+closing+text[i+1:]
                     active.pop()
-            elif char=='’' and '‘' in active:
+            elif char=='’' and active:
                 before=text[i-1] if i else ''
                 after=text[i+1] if i+1<len(text) else ''
                 j=i+1
@@ -957,8 +1039,8 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False):
                 possessive=bool(before and before.isalnum() and
                                 (after.isalnum() or (after.isspace() and j<len(text) and text[j].isalnum())))
                 if not possessive:
-                    opening=max(j for j,value in enumerate(active) if value=='‘')
-                    del active[opening:]
+                    if active[-1]=='“':text=text[:i]+'”'+text[i+1:]
+                    active.pop()
             i+=1
         if job_mode and verse(span[1]) in JOB_OUTER_QUOTE_ENDS and active:
             text=append_quote_closers(text,quote_closers(active))
@@ -967,6 +1049,11 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False):
     return rendered,active
 
 def add_note_marker(text,term,ordinal,fallback=True):
+    if (term or '').strip().casefold()=='opening fragment':
+        opening=re.match(r'^\s*(?:…|\.\.\.)',text)
+        if opening:
+            pos=opening.end()
+            return text[:pos]+'\ue000'+str(ordinal)+'\ue001'+text[pos:]
     gap=r'(?:[^\w]+\w+){0,4}[^\w]+'
     variants=re.split(r'\s*(?:[,;]|\band\b|\bor\b)\s*',term or '',flags=re.IGNORECASE)
     matches=[]
@@ -1001,6 +1088,24 @@ def note_reference_number(term):
         return int(value.translate(str.maketrans(superscript,'0123456789')))
     match=re.fullmatch(r'(?:\[(\d+)\]|(\d+)[.)]?)',value)
     return int(match.group(1) or match.group(2)) if match else None
+
+def note_marker_numbers(note):
+    """Resolve marker numbers without mistaking verse-only headings for markers."""
+    ordinals=set(note.get('ordinals',[note['ordinal']]))
+    # Keep leading superscript/bare marker text intact here; clean_note_text()
+    # intentionally strips it for display, but it is needed to map [5]/⁵ to
+    # the right stored note when duplicate note rows have different ordinals.
+    term=(note.get('term') or '').strip().strip('*_').strip()
+    if re.fullmatch(r'\d+\s*[-–—]\s*\d+',term):
+        return ordinals
+    if re.fullmatch(r'\d+',term):
+        value=int(term)
+        for start,end in note.get('anchors',[]):
+            first,last=verse(start),verse(end)
+            if first[0]==last[0] and first[1]<=value<=last[1]:
+                return ordinals
+    marker=note_reference_number(term)
+    return {marker} if marker is not None else ordinals
 
 def note_has_association_term(term):
     """Whether a note term contains words that can be matched to passage text."""
@@ -1105,88 +1210,118 @@ def raw_verse_segments(raw,initial_chapter=None):
         current_chapter=end_chapter
     return segments
 
+def editable_spans_from_raw(raw,unit_start,unit_end,book,source_verses):
+    """Build display spans from explicitly marked verses in a manual raw edit."""
+    first,last=verse(unit_start),verse(unit_end)
+    segments=raw_verse_segments(raw,unit_start)
+    if not segments or segments[0][0]!=first or segments[-1][1]!=last:return None
+    prepared=[];previous=None
+    for start,end,text in segments:
+        if start<first or end>last or start>end or not text.strip():return None
+        if previous is not None and start<=previous:return None
+        prepared.append((f'{start[0]}:{start[1]}',f'{end[0]}:{end[1]}',text.strip()))
+        previous=end
+    return prepared
+
 def restore_raw_note_markers(raw,spans,notes,initial_chapter=None):
-    """Restore bare numbered note references omitted by the verse indexer."""
+    """Restore note references omitted by the verse indexer from edited raw text."""
     if not raw or not spans or not notes:return
     raw_segments=raw_verse_segments(raw,initial_chapter)
     if not raw_segments:return
-    for note in notes:
-        if note_has_association_term(note['term']):continue
-        marker_number=note_reference_number(note['term'])
-        source_ordinals=({marker_number} if marker_number is not None else
-                         set(note.get('ordinals',[note['ordinal']])))
-        for raw_start,raw_end,raw_text in raw_segments:
-            if not any(verse(anchor_start)<=raw_end and verse(anchor_end)>=raw_start
-                       for anchor_start,anchor_end in note['anchors']):continue
-            for match in INLINE.finditer(raw_text):
-                if match.group(8) is not None:
-                    source_number=int(match.group(8).translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
-                elif match.group(9) is not None:source_number=int(match.group(9))
-                elif match.group(10) is not None:source_number=int(match.group(10))
-                elif match.group(11) is not None:source_number=ord(match.group(11).lower())-ord('a')+1
-                else:continue
-                if source_number not in source_ordinals:continue
-                first_text=raw_text[:match.start()]
-                source_visible,_=emphasis_text_map(first_text)
-                if not source_visible:continue
-                relevant=[span for span in spans
-                          if verse(span[0])<=raw_end and verse(span[1])>=raw_start]
-                if not relevant:continue
-                already_present=False
-                for span in relevant:
-                    for indexed_marker in INLINE.finditer(span[2]):
-                        if indexed_marker.group(8) is not None:
-                            indexed_number=int(indexed_marker.group(8).translate(
-                                str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
-                        elif indexed_marker.group(9) is not None:indexed_number=int(indexed_marker.group(9))
-                        elif indexed_marker.group(10) is not None:indexed_number=int(indexed_marker.group(10))
-                        elif indexed_marker.group(11) is not None:
-                            indexed_number=ord(indexed_marker.group(11).lower())-ord('a')+1
-                        else:continue
-                        if indexed_number in source_ordinals or indexed_number==note['ordinal']:
-                            already_present=True;break
-                    if already_present:break
-                if already_present:continue
-                pieces=[];ranges=[];cursor=0
-                for span in relevant:
-                    if pieces and pieces[-1] and span[2] and not pieces[-1][-1].isspace() and not span[2][0].isspace():
-                        pieces.append(' ');cursor+=1
-                    begin=cursor;pieces.append(span[2]);cursor+=len(span[2])
-                    ranges.append((begin,cursor,span))
-                combined=''.join(pieces);visible,offsets=emphasis_text_map(combined)
-                position=visible.find(source_visible)
-                if position<0:
-                    # A raw verse range may contain several indexed verses whose
-                    # wording differs slightly. Match the longest exact suffix
-                    # before the marker so a marker at the end of a later verse
-                    # is still restored at its local position.
-                    source_words=list(re.finditer(r"\S+",source_visible))
-                    for word_index in range(max(0,len(source_words)-36),len(source_words)):
-                        suffix_start=source_words[word_index].start()
-                        candidate=source_visible[suffix_start:]
-                        found=visible.rfind(candidate)
-                        if found>=0:
-                            position=found
-                            source_visible=candidate
-                            break
-                if position<0 or position+len(source_visible)>len(offsets):continue
-                original_offset=offsets[position+len(source_visible)-1]+1
-                destination=next(((span,original_offset-begin) for begin,end,span in ranges
-                                  if begin<=original_offset<=end),None)
-                if destination:
-                    span,local_offset=destination;token=f'\ue000{note["ordinal"]}\ue001'
-                    if token not in span[2]:span[2]=span[2][:local_offset]+token+span[2][local_offset:]
-                    break
+    def place_at(raw_text,marker_position,raw_start,raw_end,note,source_number=None):
+        source_visible,_=emphasis_text_map(raw_text[:marker_position])
+        if not source_visible:return
+        relevant=[span for span in spans
+                  if verse(span[0])<=raw_end and verse(span[1])>=raw_start]
+        if not relevant:return
+        if source_number is not None:
+            source_ordinals=note_marker_numbers(note)
+            for span in relevant:
+                for marker in INLINE.finditer(span[2]):
+                    if marker.group(8) is not None:
+                        indexed_number=int(marker.group(8).translate(
+                            str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
+                    elif marker.group(9) is not None:indexed_number=int(marker.group(9))
+                    elif marker.group(10) is not None:indexed_number=int(marker.group(10))
+                    elif marker.group(11) is not None:indexed_number=ord(marker.group(11).lower())-ord('a')+1
+                    else:continue
+                    if indexed_number in source_ordinals or indexed_number==note['ordinal']:
+                        return
+        token=f'\ue000{note["ordinal"]}\ue001'
+        if any(token in span[2] for span in relevant):return
+        pieces=[];ranges=[];cursor=0
+        for span in relevant:
+            if pieces and pieces[-1] and span[2] and not pieces[-1][-1].isspace() and not span[2][0].isspace():
+                pieces.append(' ');cursor+=1
+            begin=cursor;pieces.append(span[2]);cursor+=len(span[2])
+            ranges.append((begin,cursor,span))
+        combined=''.join(pieces);visible,offsets=emphasis_text_map(combined)
+        matched=source_visible
+        position=visible.find(matched)
+        if position<0:
+            # Raw verse ranges can contain wording absent from the indexed
+            # span. Preserve the closest exact suffix before the marker.
+            source_words=list(re.finditer(r"\S+",matched))
+            for word_index in range(max(0,len(source_words)-36),len(source_words)):
+                candidate=matched[source_words[word_index].start():]
+                found=visible.rfind(candidate)
+                if found>=0:
+                    position=found;matched=candidate;break
+        if position<0 or position+len(matched)>len(offsets):return
+        original_offset=offsets[position+len(matched)-1]+1
+        destination=next(((span,original_offset-begin) for begin,end,span in ranges
+                          if begin<=original_offset<=end),None)
+        if destination:
+            span,local_offset=destination
+            if token not in span[2]:span[2]=span[2][:local_offset]+token+span[2][local_offset:]
+
+    for raw_start,raw_end,raw_text in raw_segments:
+        anchored=[note for note in notes if not note_has_association_term(note['term'])
+                  and any(verse(anchor_start)<=raw_end and verse(anchor_end)>=raw_start
+                          for anchor_start,anchor_end in note['anchors'])]
+        if not anchored:continue
+        assigned=set()
+        for match in INLINE.finditer(raw_text):
+            if match.group(8) is not None:
+                source_number=int(match.group(8).translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹','0123456789')))
+            elif match.group(9) is not None:source_number=int(match.group(9))
+            elif match.group(10) is not None:source_number=int(match.group(10))
+            elif match.group(11) is not None:source_number=ord(match.group(11).lower())-ord('a')+1
+            else:continue
+            for note in anchored:
+                source_ordinals=note_marker_numbers(note)
+                if source_number in source_ordinals:
+                    place_at(raw_text,match.start(),raw_start,raw_end,note,source_number)
+                    assigned.add(note['ordinal']);break
+        # A manually placed asterisk or dagger may be absent from the indexed
+        # span. Pair such raw symbols with the remaining unassociated notes in
+        # their displayed order so the reader and validator use the edit.
+        symbols=footnote_symbol_positions(raw_text)
+        remaining=[note for note in anchored if note['ordinal'] not in assigned]
+        relevant=[span for span in spans
+                  if verse(span[0])<=raw_end and verse(span[1])>=raw_start]
+        if symbols and not any(footnote_symbol_positions(span[2]) for span in relevant):
+            for note,(position,_) in zip(remaining,symbols):
+                place_at(raw_text,position,raw_start,raw_end,note)
 
 def prepare_note_markers(spans,notes,preamble='',preamble_address=None,raw=None):
     """Insert missing note references and return each note's first text position."""
     display_spans=[list(s) for s in spans]
+    # Index responses sometimes add or duplicate quote prefixes. Where the raw
+    # text explicitly starts the same verse range with quotes, use its prefix
+    # before tracking speech across rendered verse breaks.
+    raw_prefixes={(first,last):match.group(0) for first,last,text in raw_verse_segments(raw or '',preamble_address)
+                  if (match:=re.match(r'[“‘]+',text.lstrip()))}
+    for span in display_spans:
+        prefix=raw_prefixes.get((verse(span[0]),verse(span[1])))
+        if prefix:
+            span[2]=re.sub(r'^(\s*)[“‘]+',lambda m:m.group(1)+prefix,span[2],count=1)
     display_preamble=[preamble_address,preamble_address,preamble] if preamble and preamble_address else None
     restore_raw_note_markers(raw,display_spans,notes,preamble_address)
     searchable=([display_preamble] if display_preamble else [])+display_spans
     ordinal_groups={ordinal:n['ordinal'] for n in notes for ordinal in n['ordinals']}
     number_aliases={number:n['ordinal'] for n in notes
-                    if (number:=note_reference_number(n['term'])) is not None}
+                    for number in note_marker_numbers(n)}
     known_ordinals={note['ordinal'] for note in notes}
     letter_ordinals={letter:n['ordinal'] for n in notes if (letter:=note_letter(n['term']))}
     unassociated=[n for n in notes if not note_has_association_term(n['term'])]
@@ -1426,23 +1561,29 @@ def split_spans_by_raw_verses(raw,spans):
     return split
 
 def restore_raw_paragraph_breaks(indexed_text,raw_text):
-    """Carry blank-line paragraph boundaries from raw text into indexed spans."""
+    """Carry paragraph and Markdown-list boundaries from raw text into spans."""
     visible,offsets=emphasis_text_map(indexed_text)
     raw_visible,raw_offsets=emphasis_text_map(raw_text)
     if visible!=raw_visible:return indexed_text
-    positions=[]
+    breaks={}
     for paragraph in re.finditer(r'\r?\n[ \t]*\r?\n+',raw_text):
         raw_position=next((j for j,offset in enumerate(raw_offsets)
                            if paragraph.start()<=offset<paragraph.end()),None)
         if raw_position is not None and raw_position<len(offsets):
-            positions.append(offsets[raw_position])
+            breaks[offsets[raw_position]]='\n\n'
+    # Indexing may flatten a Markdown list into one line. Recover each item's
+    # line start from the raw response while matching the same visible text.
+    for item in re.finditer(r'(?m)^[ \t]*(?:(?:[-*+])[ \t]+|(?:\d+[.)])[ \t]+)',raw_text):
+        raw_position=next((j for j,offset in enumerate(raw_offsets) if offset>=item.start()),None)
+        if raw_position is not None and raw_position<len(offsets):
+            breaks.setdefault(offsets[raw_position],'\n')
     text=indexed_text
-    for position in sorted(set(positions),reverse=True):
+    for position,linebreak in sorted(breaks.items(),reverse=True):
         start=position
         while start>0 and text[start-1].isspace():start-=1
         end=position
         while end<len(text) and text[end].isspace():end+=1
-        text=text[:start]+'\n\n'+text[end:]
+        text=text[:start]+linebreak+text[end:]
     return text
 
 def coalesce_display_spans(spans):
@@ -1506,6 +1647,7 @@ READER_CONTENT_GROUPS=(
                 'Amos','Obad','Jonah','Mic','Nah','Hab','Zeph','Hag','Zech','Mal')),
     ('Writings',('Ruth','1Chr','2Chr','Ezra','Neh','Esth','Job','Ps','Prov','Eccl','Song','Lam','Dan')),
     ('New Testament Documents and Letters',tuple(segmenter.NT)),
+    ('Other works',('Odyssey','AthPol')),
 )
 
 CLEAR_MODERN_CSS='''
@@ -1527,6 +1669,7 @@ button:hover{background:var(--reader-accent-strong);border-color:var(--reader-ac
 .panel[aria-label="Chapter text"]{padding:20px 22px}
 .reader-notes{background:var(--reader-surface-soft)}
 .verse-row{font-family:system-ui,sans-serif;font-size:1.08em;line-height:1.72;color:var(--reader-ink)}
+.translation-list{margin:.4em 0 .55em;padding-left:1.6em}.translation-list li{padding-left:.15em;margin:.12em 0}
 .verse-ref,.footnote-ref,.footnote-ref a{color:var(--reader-accent-strong)}
 .verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{background:var(--reader-accent-soft);outline-color:var(--reader-focus)}
 .psalm-stanza{border-color:var(--reader-border);background:var(--reader-surface-soft);color:var(--reader-accent-strong)}
@@ -1547,9 +1690,9 @@ CLEAR_MODERN_CONTROLS_CSS='''
 .reader-navigation>.nav-placeholder{opacity:.48;box-shadow:none}
 .footnote-ref{line-height:0}
 .footnote-ref a{display:inline;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;text-align:start;text-decoration:none;white-space:nowrap}
-.footnote-ref a:hover,.footnote>a[id^="reader-note-ref-"]:hover{background:transparent;color:var(--reader-accent-strong);text-decoration:underline;text-decoration-thickness:1px}
-.footnote-ref a:focus-visible,.footnote>a[id^="reader-note-ref-"]:focus-visible{background:transparent;color:var(--reader-accent-strong);outline:2px solid var(--reader-focus);outline-offset:2px;border-radius:2px}
-.footnote>a[id^="reader-note-ref-"]{display:inline;margin-right:.35em;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.86em;font-weight:600;text-align:start;text-decoration:none;vertical-align:baseline}
+.footnote-ref a:hover,.footnote a[id^="reader-note-ref-"]:hover{background:transparent;color:var(--reader-accent-strong);text-decoration:underline;text-decoration-thickness:1px}
+.footnote-ref a:focus-visible,.footnote a[id^="reader-note-ref-"]:focus-visible{background:transparent;color:var(--reader-accent-strong);outline:2px solid var(--reader-focus);outline-offset:2px;border-radius:2px}
+.footnote a[id^="reader-note-ref-"]{display:inline;margin-right:.35em;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.86em;font-weight:600;text-align:start;text-decoration:none;vertical-align:baseline}
 .reader-note-mark{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;cursor:pointer}
 .reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
 .reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -1561,6 +1704,9 @@ CLEAR_MODERN_CONTROLS_CSS='''
 .reader-note-format-tools button:hover,.reader-note-format-tools button:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
 .reader-note-format-tools button[aria-pressed="true"]{background:var(--reader-accent-soft);border-color:var(--reader-accent);box-shadow:inset 0 0 0 1px var(--reader-accent);color:var(--reader-accent-strong)}
 @media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder{min-height:30px;padding:3px 6px}}
+.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{box-sizing:border-box;height:36px;min-height:0;font-family:inherit;font-size:.84em;line-height:1.2}
+.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button{font-weight:600}
+@media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{height:32px;font-size:.74em}}
 '''
 
 def reader_contents_markup(db):
@@ -1818,8 +1964,9 @@ def run_units(book,rows,tsv,lang,force=False,reindex_id=None,preserve_notes=Fals
             w=csv.DictWriter(f,fieldnames=fields);w.writeheader()
             for n,r in enumerate(rows,1):
                 w.writerow(dict(zip(fields,[book,n,r[1],r[2],r[3],r[4],lang,'',r[5],r[6],r[7],r[8]])))
-        args=['--db',str(DB),'--primary-tsv',str(tsv),'--sources',
-              'Open Scriptures Hebrew Bible (OSHB/WLC)' if lang=='hebrew' else 'SBL Greek New Testament',
+        source=translator.sources_for(book) if book in translator.LITERARY_SOURCES else (
+              'Open Scriptures Hebrew Bible (OSHB/WLC)' if lang=='hebrew' else 'SBL Greek New Testament')
+        args=['--db',str(DB),'--primary-tsv',str(tsv),'--sources',source,
               '--chatgpt-profile',str(PROFILE),
               '--index-model','gpt-6-luna','--index-reasoning-effort','high',str(path)]
         if force:args.append('--force')
@@ -1903,7 +2050,7 @@ VALIDATION_CHECKS={
     'term_elyon':'Elyon must render as Most High',
     'term_source_unavailable':'Original-language source unavailable',
 }
-VALIDATION_CHECK_VERSION='v14'
+VALIDATION_CHECK_VERSION='v17'
 
 GOD_NAME_RENDERINGS={
     'YHWH':{
@@ -1968,8 +2115,7 @@ def note_has_raw_text_anchor(note,raw_segments):
                for text in candidates):
             return True
     reference_counts=inline_reference_counts(candidates)
-    marker_number=note_reference_number(note['term'])
-    reference_numbers=({marker_number} if marker_number is not None else set(note['ordinals']))
+    reference_numbers=note_marker_numbers(note)
     if any(reference_counts.get(number,0) for number in reference_numbers):
         return True
     if any(re.search(r'\[(?:\d+|[A-Za-z])\]|[⁰¹²³⁴⁵⁶⁷⁸⁹]+',text) or footnote_symbol_positions(text)
@@ -2048,9 +2194,10 @@ def collect_validation_findings(db,translation_id,raw,source_counts=None,lang='h
                             f'Hebrew source contains {name} at {start}–{end}, but '+ ' and '.join(problems)+'.')
     return {key:items for key,items in failures.items() if items}
 
-def refresh_validation_records(db,force_ids=None):
+def refresh_validation_records(db,force_ids=None,only_ids=None):
     """Persist check counts for the latest completed version of every chunk."""
     force_ids=set(force_ids or ())
+    only_ids=set(only_ids or ())
     check_types=tuple(VALIDATION_CHECKS)
     placeholders=','.join('?' for _ in check_types)
     # Old check names can remain after a check is renamed or removed. Clear
@@ -2058,13 +2205,20 @@ def refresh_validation_records(db,force_ids=None):
     # fresh validation pass for the current check set.
     db.execute(f'DELETE FROM validation_results WHERE check_type NOT IN ({placeholders})',check_types)
     db.commit()
-    records=db.execute('''SELECT t.id,t.book,t.start_verse,t.end_verse,t.raw_translation,
+    records_query='''SELECT t.id,t.book,t.start_verse,t.end_verse,t.raw_translation,
           b.primary_language,b.source_file,t.updated_at
         FROM translations t LEFT JOIN app_books b ON b.book=t.book
-        WHERE t.status='complete' AND t.id=(SELECT MAX(latest.id) FROM translations latest
+        WHERE t.status='complete' AND EXISTS (SELECT 1 FROM app_units u
+          WHERE u.book=t.book AND u.start=t.start_verse AND u.end=t.end_verse)
+          AND t.id=(SELECT MAX(latest.id) FROM translations latest
           WHERE latest.book=t.book AND latest.start_verse=t.start_verse
             AND latest.end_verse=t.end_verse AND latest.status='complete')
-        ORDER BY t.book,t.start_verse''').fetchall()
+        '''
+    params=()
+    if only_ids:
+        records_query+=' AND t.id IN ('+','.join('?' for _ in only_ids)+')'
+        params=tuple(sorted(only_ids))
+    records=db.execute(records_query+' ORDER BY t.book,t.start_verse',params).fetchall()
     source_cache={}
     for tid,book,start,end,raw,lang,source_file,translation_updated_at in records:
         stored=db.execute('''SELECT COUNT(*),MIN(check_version),MAX(check_version),MIN(checked_at)
@@ -2106,6 +2260,8 @@ def validation_page(show_overridden=False,message='',book_filter=''):
           r.error_count,r.overridden,r.details_json
         FROM validation_results r JOIN translations t ON t.id=r.translation_id
         WHERE r.error_count>0 AND t.status='complete'
+          AND EXISTS (SELECT 1 FROM app_units u
+            WHERE u.book=t.book AND u.start=t.start_verse AND u.end=t.end_verse)
           AND t.id=(SELECT MAX(latest.id) FROM translations latest
             WHERE latest.book=t.book AND latest.start_verse=t.start_verse
               AND latest.end_verse=t.end_verse AND latest.status='complete')
@@ -2215,8 +2371,9 @@ def validation_page(show_overridden=False,message='',book_filter=''):
        try{
          const saved=await fetch('/validation',{method:'POST',body:new URLSearchParams(new FormData(editForm))});
          if(!saved.ok)throw new Error((await saved.text())||`Save failed (${saved.status}).`);
+         const spansUpdated=saved.headers.get('X-Rendered-Spans-Updated')==='1';
          await loadChunk(id,request);
-         const notice=document.createElement('p');notice.className='message';notice.textContent='Raw text saved.';content.prepend(notice);
+         const notice=document.createElement('p');notice.className='message';notice.textContent=spansUpdated?'Raw text and rendered verse text saved.':'Raw text saved; no complete verse-marker sequence was found for the display update.';content.prepend(notice);
        }catch(error){saveButton.disabled=false;saveButton.textContent='Save raw text';let alert=editForm.querySelector('[role="alert"]');if(!alert){alert=document.createElement('p');alert.setAttribute('role','alert');editForm.prepend(alert);}alert.textContent=error.message;}
      });
    }catch(error){if(request===activeRequest)content.innerHTML=`<p role="alert">${error.message}</p>`;}
@@ -2317,7 +2474,7 @@ def validation_chunk_page(translation_id,fragment=False):
                 f'<input type="hidden" name="action" value="save_raw_translation">'
                 f'<input type="hidden" name="translation_id" value="{tid}">'
                 f'<input type="hidden" name="book" value="{html.escape(book,quote=True)}">'
-                f'<p>Edit the raw response to place footnote markers. Other translation text and indexing data are not changed.</p>'
+                f'<p>Saving updates the rendered verse text when explicit verse markers are present. Existing note details and anchors are kept.</p>'
                 f'<textarea name="raw_translation" aria-label="Raw translation text" spellcheck="false">{html.escape(raw or "")}</textarea>'
                 f'<button type="submit">Save raw text</button></form>')
     chunk_markup=(f'<h3 data-chunk-title>{html.escape(label)}</h3>'
@@ -2410,16 +2567,16 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
         selected_rows.extend(omitted_verse_note_rows(book,start,end,available_refs,selected_rows))
         selected_notes=group_anchored_notes(selected_rows)
         restore_note_emphasis(raw,selected_notes)
-        chapter_units.append((tid,spans,selected_notes,preamble,start))
+        chapter_units.append((tid,spans,selected_notes,preamble,start,raw))
     chapter_units.sort(key=lambda unit:verse(unit[4]))
     # Find each note's first marker in the text before assigning chapter-wide
     # display numbers. Database ordinals are local to a unit and may not follow
     # the order in which the terms appear in the translation.
     chapter_note_records=[(min(verse(start) for start,_ in n['anchors']),unit_index,tid,n)
-                          for unit_index,(tid,_,selected,_,_) in enumerate(chapter_units)
+                          for unit_index,(tid,_,selected,_,_,_) in enumerate(chapter_units)
                           for n in selected]
     prepared_units=[];marker_positions={}
-    for unit_index,(tid,spans,selected_notes,preamble,unit_start) in enumerate(chapter_units):
+    for unit_index,(tid,spans,selected_notes,preamble,unit_start,raw) in enumerate(chapter_units):
         display_spans,positions,display_preamble=prepare_note_markers(
             spans,selected_notes,preamble,unit_start,raw=raw)
         for n in selected_notes:
@@ -2428,6 +2585,8 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
         prepared_units.append((tid,spans,selected_notes,display_spans,display_preamble,unit_start))
     quote_state=(job_quote_state_before(db,min(verse(unit[5]) for unit in prepared_units))
                  if book=='Job' and prepared_units else [])
+    if book=='Num' and chapter==29:
+        quote_state=['“','‘']
     quote_ready=[]
     for tid,spans,selected_notes,display_spans,display_preamble,unit_start in prepared_units:
         apply_quote_boundary_overrides(book,display_spans)
@@ -2596,6 +2755,7 @@ button{{background:#294737;color:white;cursor:pointer}}.reader-header{{flex:0 0 
 <script>const d=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>d.showModal());d.querySelector('.contents-close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{{if(e.target===d)d.close()}});</script>'''
 
 class Handler(BaseHTTPRequestHandler):
+    @close_request_databases
     def do_GET(self):
         parsed=urllib.parse.urlsplit(self.path)
         if parsed.path in ('/','/reader'):
@@ -2632,6 +2792,7 @@ class Handler(BaseHTTPRequestHandler):
             body=validation_chunk_page(translation_id,fragment=fragment).encode()
             self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
         self.send_error(404)
+    @close_request_databases
     def do_POST(self):
         form=urllib.parse.parse_qs(self.rfile.read(int(self.headers.get('Content-Length','0'))).decode())
         ref=form.get('ref',[''])[0].strip();book=form.get('book',['Gen'])[0]
@@ -2644,7 +2805,8 @@ class Handler(BaseHTTPRequestHandler):
                 db=db_open()
                 with db:
                     current=db.execute('''SELECT book FROM translations t
-                        WHERE t.id=? AND t.status='complete'
+                        WHERE t.id=? AND t.status='complete' AND EXISTS (SELECT 1 FROM app_units u
+                          WHERE u.book=t.book AND u.start=t.start_verse AND u.end=t.end_verse)
                           AND t.id=(SELECT MAX(latest.id) FROM translations latest
                             WHERE latest.book=t.book AND latest.start_verse=t.start_verse
                               AND latest.end_verse=t.end_verse AND latest.status='complete')''',
@@ -2661,14 +2823,15 @@ class Handler(BaseHTTPRequestHandler):
                 book_filter=form.get('book',[''])[0]
                 db=db_open()
                 current=db.execute('''SELECT book FROM translations t
-                    WHERE t.id=? AND t.status='complete'
+                    WHERE t.id=? AND t.status='complete' AND EXISTS (SELECT 1 FROM app_units u
+                      WHERE u.book=t.book AND u.start=t.start_verse AND u.end=t.end_verse)
                       AND t.id=(SELECT MAX(latest.id) FROM translations latest
                         WHERE latest.book=t.book AND latest.start_verse=t.start_verse
                           AND latest.end_verse=t.end_verse AND latest.status='complete')''',
                     (translation_id,)).fetchone()
                 if not current:
                     raise ValueError('This completed chunk is no longer current; reload validation.')
-                refresh_validation_records(db,force_ids={translation_id})
+                refresh_validation_records(db,force_ids={translation_id},only_ids={translation_id})
                 body=validation_page(show_overridden,'Validation re-run for this chunk.',book_filter).encode()
                 self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write(body);return
             if action=='set_validation_override':
@@ -2693,18 +2856,46 @@ class Handler(BaseHTTPRequestHandler):
                 if not raw_text.strip():
                     raise ValueError('Raw text cannot be empty.')
                 db=db_open()
+                current=db.execute('''SELECT t.book,t.start_verse,t.end_verse,b.source_file
+                    FROM translations t LEFT JOIN app_books b ON b.book=t.book
+                    WHERE t.id=? AND t.status='complete'
+                      AND t.id=(SELECT MAX(latest.id) FROM translations latest
+                        WHERE latest.book=t.book AND latest.start_verse=t.start_verse
+                          AND latest.end_verse=t.end_verse AND latest.status='complete')''',
+                    (translation_id,)).fetchone()
+                if not current or current[0]!=submitted_book:
+                    raise ValueError('This completed chunk is no longer current; reload validation and open it again.')
+                source_verses=None
+                if current[3] and Path(current[3]).is_file():
+                    with Path(current[3]).open(encoding='utf-8',newline='') as source:
+                        source_verses={verse(row['ref']) for row in csv.DictReader(source,delimiter='\t')}
+                display_spans=editable_spans_from_raw(
+                    raw_text,current[1],current[2],current[0],source_verses)
                 with db:
-                    current=db.execute('''SELECT book FROM translations t
+                    current_now=db.execute('''SELECT book FROM translations t
                         WHERE t.id=? AND t.status='complete'
                           AND t.id=(SELECT MAX(latest.id) FROM translations latest
                             WHERE latest.book=t.book AND latest.start_verse=t.start_verse
                               AND latest.end_verse=t.end_verse AND latest.status='complete')''',
                         (translation_id,)).fetchone()
-                    if not current or current[0]!=submitted_book:
+                    if not current_now or current_now[0]!=submitted_book:
                         raise ValueError('This completed chunk is no longer current; reload validation and open it again.')
                     db.execute('UPDATE translations SET raw_translation=?,updated_at=? WHERE id=?',
                                (raw_text,translator.utc(),translation_id))
-                self.send_response(204);self.end_headers();return
+                    if display_spans is not None:
+                        db.execute('DELETE FROM spans WHERE translation_id=?',(translation_id,))
+                        for ordinal,(start,end,text) in enumerate(display_spans,1):
+                            cursor=db.execute('''INSERT INTO spans
+                                (translation_id,ordinal,start_verse,end_verse,translated_text)
+                                VALUES (?,?,?,?,?)''',(translation_id,ordinal,start,end,text))
+                            for chapter,verse_number in translator.verse_range(
+                                    start,end,source_verses,current[0],include_aliases=True):
+                                db.execute('INSERT INTO span_verses VALUES (?,?,?,?)',
+                                           (cursor.lastrowid,current[0],chapter,verse_number))
+                refresh_validation_records(db,force_ids={translation_id},only_ids={translation_id})
+                self.send_response(204)
+                self.send_header('X-Rendered-Spans-Updated','1' if display_spans is not None else '0')
+                self.end_headers();return
             if form.get('action',['translate'])[0]=='signin':
                 ChatGPTPlan(PROFILE).sign_in()
                 msg='Signed in with ChatGPT. You can now request translations.'

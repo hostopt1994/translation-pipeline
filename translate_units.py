@@ -28,6 +28,20 @@ ARAMAIC_RANGES = {
 ARAMAIC_MIXED_LANGUAGE_VERSES = {'Dan': {(2,4)}}
 TEMPLATE = """Do a new translation of {reference} into contemporary English using {sources} as textual inputs. Rely on original-language sources, not on Greek translations of Hebrew original texts or Latin or English translations of either. However, you may use interpretive materials written by native speakers of that original language. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Do not consider the text input to be "biblical", but rather consider it to be an essentially communicative text. Avoid archaic renderings like "midst" and other archaic terms or grammatical constructions, but ensure the final result is entirely rendered in contemporary English grammar and terminology. Assume the reader is unfamiliar with theological ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. You  Do not prioritize brevity, traditional vocabulary, or superficial simplicity over fullness of meaning. {divine_name_rules} Do a pass to be sure that all English senses and meanings are justifiable as possible senses and meanings that the source text can really convey. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and connotations that would not be immediately familiar to a contemporary English-speaker. Notes are not technicalities or restatements of what the text already says clearly in English."""
 
+LITERARY_TRANSLATION_TEMPLATE = """Do a new translation of {reference} into contemporary English using {work} as the textual input. Rely on original-language sources, not on English translations  of original texts. However, you may use interpretive materials written by native Greek speakers. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Do not consider the text input to be "poetry", but rather consider it to be an essentially communicative text. Avoid flowery language, but ensure the final result is entirely rendered in contemporary English grammar and terminology, with a style that flows well to the ear of the contemporary modern reader. Allow a sense of the rhythm and rhyme to come through in the translation, but never at the expense of casual readability. Assume the reader is unfamiliar with ancient thoughts or ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. Do a pass to be sure that all English senses and meanings are justifiable as possible senses and meanings that the source text can really convey. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and connotations that would not be immediately familiar to a contemporary English-speaker. Notes are not technicalities or restatements of what the text already says clearly in English."""
+
+LITERARY_SOURCES = {
+    'Odyssey': ('Homer, Odyssey, Greek text edited by A. T. Murray (1919), '
+                'Perseus Digital Library, urn:cts:greekLit:tlg0012.tlg002.perseus-grc2'),
+    'AthPol': ('Aristotle, Constitution of the Athenians, Greek text edited by '
+               'Frederic G. Kenyon (Oxford Classical Texts, 1920), Perseus Digital Library, '
+               'urn:cts:greekLit:tlg0086.tlg003.perseus-grc2'),
+}
+LITERARY_WORK_NAMES = {
+    'Odyssey': "Homer's Odyssey",
+    'AthPol': "Aristotle's Constitution of the Athenians",
+}
+
 # Unambiguous built-in book aliases; unknown works require explicit --sources.
 NT = {"Matt","Mark","Luke","John","Acts","Rom","1Cor","2Cor","Gal","Eph","Phil","Col","1Thess","2Thess","1Tim","2Tim","Titus","Phlm","Heb","Jas","1Pet","2Pet","1John","2John","3John","Jude","Rev"}
 OT = {"Gen","Exod","Lev","Num","Deut","Josh","Judg","Ruth","1Sam","2Sam","1Kgs","2Kgs","1Chr","2Chr","Ezra","Neh","Esth","Job","Ps","Prov","Eccl","Song","Isa","Jer","Lam","Ezek","Dan","Hos","Joel","Amos","Obad","Jonah","Mic","Nah","Hab","Zeph","Hag","Zech","Mal"}
@@ -240,6 +254,7 @@ def divine_name_rules_for_unit(row):
 
 def sources_for(book, override=None):
     if override: return override
+    if book in LITERARY_SOURCES:return LITERARY_SOURCES[book]
     if book in NT: return 'SBL Greek and Robinson-Pierpont'
     if book in OT: return 'Open Scriptures Hebrew Bible and OpenLXX'
     raise ValueError(f'Unknown book {book!r}: supply --sources explicitly for apocryphal/non-canonical books')
@@ -249,14 +264,22 @@ def utc():return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
 def cleanup_incomplete_for_completed_units(db):
-    """Remove unfinished attempts superseded by a complete result for that unit.
+    """Keep one authoritative complete row per unit and remove stale attempts.
 
     Matching prompt/model pairs are always safe to remove. A later completion
     also supersedes an older queued attempt even when the prompt changed while
-    that attempt was waiting in the queue.
+    that attempt was waiting in the queue. A final completion is authoritative
+    across prompt/model changes.
     """
+    db.execute('''UPDATE translations AS prior SET status='superseded',
+        error='Superseded by a final translation.',updated_at=?
+        WHERE prior.status='complete' AND prior.final=0 AND EXISTS (
+          SELECT 1 FROM translations AS final
+          WHERE final.book=prior.book AND final.start_verse=prior.start_verse
+            AND final.end_verse=prior.end_verse AND final.status='complete' AND final.final=1
+        )''',(utc(),))
     ids=[row[0] for row in db.execute('''SELECT unfinished.id FROM translations AS unfinished
-        WHERE unfinished.status IN ('pending','needs_review','translation_incomplete')
+        WHERE unfinished.status IN ('pending','translated','needs_review','translation_incomplete')
           AND EXISTS (
             SELECT 1 FROM translations AS completed
             WHERE completed.book=unfinished.book
@@ -264,7 +287,8 @@ def cleanup_incomplete_for_completed_units(db):
               AND completed.end_verse=unfinished.end_verse
               AND completed.status='complete'
               AND (
-                (completed.prompt_hash=unfinished.prompt_hash AND completed.model=unfinished.model)
+                completed.final=1
+                OR (completed.prompt_hash=unfinished.prompt_hash AND completed.model=unfinished.model)
                 OR completed.updated_at>=unfinished.created_at
               )
           )''')]
@@ -287,7 +311,11 @@ def cleanup_incomplete_for_completed_units(db):
 
 
 def db_open(path):
-    db=sqlite3.connect(path)
+    # The standalone server can render pages while the translation worker is
+    # committing results in a separate process. Give those short write
+    # transactions time to finish instead of failing after SQLite's 5s default.
+    db=sqlite3.connect(path,timeout=30)
+    db.execute('PRAGMA busy_timeout=30000')
     db.execute('PRAGMA foreign_keys=ON')
     db.executescript('''
     CREATE TABLE IF NOT EXISTS translations (
@@ -329,13 +357,23 @@ def db_open(path):
         db.execute('ALTER TABLE translations ADD COLUMN index_response TEXT')
     if 'final' not in columns:
         db.execute('ALTER TABLE translations ADD COLUMN final INTEGER NOT NULL DEFAULT 0 CHECK(final IN (0,1))')
-    cleanup_incomplete_for_completed_units(db)
     db.commit()
     return db
 
 
 def insert_unit(db, row, sources, model, prompt, force=False):
     ph=hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+    if not force:
+        final=db.execute('''SELECT id,status FROM translations WHERE book=? AND start_verse=?
+            AND end_verse=? AND status='complete' AND final=1 ORDER BY id DESC LIMIT 1''',
+            (row['book'],row['start'],row['end'])).fetchone()
+        if final:
+            db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=?
+                WHERE book=? AND start_verse=? AND end_verse=? AND final=0
+                  AND status IN ('complete','pending','translated','needs_review','translation_incomplete')''',
+                ('Superseded by a final translation.',utc(),row['book'],row['start'],row['end']))
+            db.commit()
+            return final
     db.execute('''UPDATE translations SET status='superseded',error=?,updated_at=?
         WHERE book=? AND start_verse=? AND end_verse=? AND status='complete' AND final=0
           AND (prompt_hash<>? OR model<>?)''',
@@ -369,6 +407,15 @@ def schema():
 
 
 def index_prompt(row, raw):
+    if row['book'] in LITERARY_SOURCES:
+        return f'''Index this existing literary translation for a database; do not translate or rewrite it.
+Work and source range: {row['reference']} ({row['start']} to {row['end']}).
+Return one ordered segment for each paragraph of translated prose, plus the explanatory notes. Preserve the original translation text, punctuation, paragraph breaks, and dialogue exactly.
+For each paragraph, estimate only its starting source line in book:line form (exactly two numbers, for example 1:25). Set start_verse and end_verse to that same estimated address. Do not try to assign a complete or precise source-line range to the paragraph, split a paragraph by source line, or force adjacent paragraphs to cover every source line. Estimates may repeat when the paragraph boundary does not clearly correspond to a new source line; otherwise keep them in paragraph order. Notes may use one estimated source-line address in the same format.
+Notes must come only from the response. If a note's location is unclear, use the translation unit's starting source line.
+
+ORIGINAL RESPONSE:
+{raw}'''
     return f'''You are indexing an existing translation for a database, not retranslating it.
 Bible passage: {row['reference']} (from {row['start']} to {row['end']}).
 Return chronological segments of the translated prose and separate explanatory notes.
@@ -409,7 +456,9 @@ def verse_range(start,end,source_verses=None,book=None,include_aliases=False):
 
 def validate_structure(data,row,source_verses=None):
     normalize_index_addresses(data,row)
-    coalesce_overlapping_segments(data)
+    literary=row['book'] in LITERARY_SOURCES
+    if not literary:
+        coalesce_overlapping_segments(data)
     if not isinstance(data,dict) or not isinstance(data.get('segments'),list) or not isinstance(data.get('notes'),list):
         raise ValueError('Invalid structured response')
     minref,maxref=parse_verse(row['start']),parse_verse(row['end'])
@@ -426,7 +475,9 @@ def validate_structure(data,row,source_verses=None):
     for ordinal,seg in enumerate(segments,1):
         start,end=parse_verse(seg['start_verse']),parse_verse(seg['end_verse'])
         if not (minref<=start<=end<=maxref):raise ValueError('Segment outside unit')
-        if prev is not None and start<=prev:
+        if literary and start!=end:
+            raise ValueError('Literary paragraph addresses must be estimated starting lines, not ranges')
+        if prev is not None and (start<prev if literary else start<=prev):
             prior_start=parse_verse(previous_segment['start_verse'])
             relation='out of order' if start<prior_start else 'overlapping'
             current=f'{start[0]}:{start[1]}–{end[0]}:{end[1]}'
@@ -436,11 +487,11 @@ def validate_structure(data,row,source_verses=None):
                              f'{prior} and segment {ordinal} {current}')
         if not isinstance(seg['text'],str) or not seg['text'].strip():raise ValueError('Empty translated segment')
         prev=end;previous_segment=seg
-    if available is None and (parse_verse(segments[0]['start_verse'])!=minref or prev!=maxref):
+    if not literary and available is None and (parse_verse(segments[0]['start_verse'])!=minref or prev!=maxref):
         raise ValueError('Segments do not cover first and last verse')
     # Same-chapter passages can be checked exhaustively. Cross-chapter passages
     # remain provisional without canonical book chapter lengths.
-    if available is not None:
+    if available is not None and not literary:
         covered=[]
         for s in segments:
             a,b=parse_verse(s['start_verse']),parse_verse(s['end_verse'])
@@ -452,7 +503,7 @@ def validate_structure(data,row,source_verses=None):
                     segment_coverage.add(source)
             covered.extend(sorted(segment_coverage))
         if covered!=expected:raise ValueError('Verse indexing contains a gap or overlap')
-    elif minref[0]==maxref[0]:
+    elif not literary and minref[0]==maxref[0]:
         expect=list(range(minref[1],maxref[1]+1))
         covered=[]
         for s in segments:
@@ -461,6 +512,14 @@ def validate_structure(data,row,source_verses=None):
             covered.extend(range(a[1],b[1]+1))
         if covered!=expect:raise ValueError('Verse indexing contains a gap or overlap')
     for note in data['notes']:
+        # The index model occasionally puts a complete note in `term` and
+        # leaves `note` blank. Recover that sentence-like content as the note
+        # body instead of rejecting the entire translation unit.
+        if (isinstance(note,dict) and isinstance(note.get('term'),str)
+                and isinstance(note.get('note'),str) and not note['note'].strip()
+                and len(note['term'].split())>=5):
+            note['note']=note['term'].strip()
+            note['term']=''
         a,b=parse_verse(note['start_verse']),parse_verse(note['end_verse'])
         if not (minref<=a<=b<=maxref):raise ValueError('Note outside unit')
         if not isinstance(note['note'],str) or not note['note'].strip():raise ValueError('Empty note')
@@ -572,6 +631,8 @@ def store_structure(db, tid, row, data, response_id,source_verses=None,preserve_
                 db.execute('INSERT INTO note_verses VALUES (?,?,?,?)',(note_id,row['book'],chapter,verse))
         db.execute('UPDATE translations SET status=?,structure_response_id=?,error=NULL,updated_at=? WHERE id=?',
                    ('complete',response_id,utc(),tid))
+        db.execute('UPDATE translations SET index_response=? WHERE id=?',
+                   (json.dumps(data,ensure_ascii=False,indent=2),tid))
 
 
 def run(args):
@@ -605,9 +666,14 @@ def run(args):
                                              parse_verse(row['start'])<=k<=parse_verse(row['end'])))
         # Never build a prompt from an arbitrary verse, an indexing span, or a truncated unit.
         assert row['reference'] == full_unit_reference(row)
-        divine_name_rules=divine_name_rules_for_unit(row)
-        prompt=TEMPLATE.format(reference=full_unit_reference(row),sources=sources,
-                               divine_name_rules=divine_name_rules)+'\n\n'+original
+        if row['book'] in LITERARY_SOURCES:
+            prompt=LITERARY_TRANSLATION_TEMPLATE.format(reference=full_unit_reference(row),
+                                                        work=LITERARY_WORK_NAMES.get(row['book'],row['book']),
+                                                        sources=sources)+'\n\n'+original
+        else:
+            divine_name_rules=divine_name_rules_for_unit(row)
+            prompt=TEMPLATE.format(reference=full_unit_reference(row),sources=sources,
+                                   divine_name_rules=divine_name_rules)+'\n\n'+original
         jobs.append((row,sources,prompt))
     if not args.dry_run:
         for book, (corpus, _) in corpora.items():

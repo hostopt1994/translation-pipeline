@@ -35,7 +35,7 @@ Start the local browser app with `python3 standalone_app.py`, then open `http://
 
 ## Offline reader site and Android app
 
-Run `python3 build_reader_site.py` to export the current configured reader content as a static site in `reader_site/`. That directory can be hosted on a static web host. It contains only the reader and no translation-service link or route.
+Run `python3 build_reader_site.py` to export the current configured reader content as a static site in `reader_site/`. It keeps a local export manifest and rebuilds only chapters whose source text or translation data changed. A renderer or global Contents change refreshes all pages. The first run without a manifest creates a full baseline; later runs skip unchanged pages. That directory can be hosted on a static web host. It contains only the reader and no translation-service link or route.
 
 Keep the local `python3 standalone_app.py` server in authoring mode: it continues to expose `/translation` and the local reader link. For public upload, publish only `reader_site/`; do not expose the Python authoring server.
 
@@ -63,3 +63,50 @@ Use `--dry-run` to preview the exact full-range translation prompts without payi
 ## Request pacing
 
 Use `--delay 10` to pause ten seconds between units, or `--limit 3` to process only three selected units. Translation and indexing use separate ChatGPT plan requests.
+# Literary source: Homer's Odyssey
+
+The supported source is Homer, *Odyssey*, Greek text edited by A. T. Murray
+(1919), Perseus Digital Library, `urn:cts:greekLit:tlg0012.tlg002.perseus-grc2`.
+Its TEI file identifies a [CC BY-SA 4.0 license](https://creativecommons.org/licenses/by-sa/4.0/)
+and asks reusers to credit [Perseus](https://www.perseus.tufts.edu/), link the
+[source repository](https://github.com/PerseusDL/canonical-greekLit), and offer
+corrections to Perseus. Review the source's license and its attribution and
+share-alike terms before distributing adapted data or translations.
+
+Download the Greek TEI edition and generate line-addressed source and units:
+
+```sh
+curl -fL 'https://raw.githubusercontent.com/PerseusDL/canonical-greekLit/master/data/tlg0012/tlg002/tlg0012.tlg002.perseus-grc2.xml' -o odyssey-perseus.xml
+python3 translation_units.py Odyssey --perseus-tei odyssey-perseus.xml --export-primary-tsv odyssey-greek.tsv --out units_Odyssey.csv
+python3 translate_units.py units_Odyssey.csv --primary-tsv odyssey-greek.tsv --dry-run --limit 1
+```
+
+The chunker uses book boundaries, TEI editorial paragraph markers and sentence
+punctuation as cues. The resulting boundaries are provisional: review speech,
+enjambment and narrative continuity, especially units flagged for review.
+The translation CLI selects the literary prose prompt for `Odyssey`. The
+standalone web app and reader do not yet support this work or its line references.
+
+# Literary source: Constitution of the Athenians
+
+The supported Greek source is Aristotle, *Constitution of the Athenians*,
+edited by Frederic G. Kenyon (Oxford Classical Texts, 1920), Perseus Digital
+Library, `urn:cts:greekLit:tlg0086.tlg003.perseus-grc2`. Perseus identifies the
+TEI text as CC BY-SA 4.0. Credit Perseus with a link to its repository, retain
+the share-alike terms for adapted material, and offer corrections to Perseus.
+
+Download the text and generate section-addressed source and units:
+
+```sh
+mkdir -p athpol
+curl -fL 'https://raw.githubusercontent.com/PerseusDL/canonical-greekLit/master/data/tlg0086/tlg003/tlg0086.tlg003.perseus-grc2.xml' -o athpol/athpol-perseus.xml
+python3 translation_units.py AthPol --perseus-tei athpol/athpol-perseus.xml --export-primary-tsv athpol/athpol-greek.tsv --out athpol/units_AthPol.csv
+python3 translate_units.py athpol/units_AthPol.csv --primary-tsv athpol/athpol-greek.tsv --dry-run --limit 1
+```
+
+Review the generated units and dry-run prompt before requesting translations.
+The source addresses are section.subsection numbers, not Bekker line numbers.
+Register the prepared work for the translation page and reader with
+`python3 register_athpol.py`. Enter `AthPol 1` or `Constitution of the
+Athenians 1` to open its first section. Translation requests use the shared
+literary translation template.

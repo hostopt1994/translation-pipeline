@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Create ONLY units_<Book>.csv from original-language biblical source texts.
+"""Create units_<Book>.csv from original-language source texts.
 
 Python 3.10+; standard library only. Source rules:
   OT: OSHB/WLC Hebrew (manuscript-derived pe/samekh), optional OpenLXX Greek.
   NT: SBLGNT Greek (edition paragraphs), optional Robinson-Pierpont Greek.
-  Other works: original-language TSV or OpenLXX SQLite plus optional supplied
+  Other works: original-language TSV or Perseus Greek TEI, plus optional supplied
   documented boundary TSV. No English/Latin source text or English headings.
 
 The linguistic stage is a transparent, limited heuristic, NOT an ancient-native
@@ -119,6 +119,94 @@ def parse_tsv(path):
   if not {'ref','text'}.issubset(reader.fieldnames or []):raise ValueError('TSV needs ref and text columns')
   for row in reader:result[refkey(row['ref'])]=tidy(row['text'])
  return OrderedDict(sorted(result.items()))
+
+def parse_perseus_tei(path):
+ """Read Perseus Greek TEI as Odyssey book/line or prose section/subsection."""
+ root=ET.parse(path).getroot(); lines=OrderedDict(); paragraphs=set()
+ def content(node):
+  pieces=[node.text or '']
+  for child in node:
+   if name(child.tag) not in ('note','milestone'):pieces.append(content(child))
+   pieces.append(child.tail or '')
+  return ''.join(pieces)
+ prose_sections=[node for node in root.iter()
+                 if name(node.tag)=='div' and node.get('subtype')=='section']
+ prose_subsections=[node for node in root.iter()
+                    if name(node.tag)=='div' and node.get('subtype')=='subsection']
+ if prose_sections and prose_subsections:
+  omitted_fragments=[]
+  for section in prose_sections:
+   section_id=section.get('n','')
+   if re.fullmatch(r'frag_\d+',section_id):
+    omitted_fragments.append(section_id)
+    continue
+   if not section_id.isdigit():
+    raise ValueError('Non-numeric Perseus section number: '+str(section.get('n')))
+   section_number=int(section_id)
+   for subsection in section.iter():
+    if name(subsection.tag)!='div' or subsection.get('subtype')!='subsection':continue
+    if not subsection.get('n') or not subsection.get('n').isdigit():
+     raise ValueError('Non-numeric Perseus subsection number: '+str(subsection.get('n')))
+    key=(section_number,int(subsection.get('n')))
+    if key in lines:raise ValueError('Duplicate Perseus section: '+fmt(key))
+    text=tidy(content(subsection))
+    if not text:raise ValueError('Empty Perseus section: '+fmt(key))
+    lines[key]=text
+    paragraphs.add(key)
+  if not lines:raise ValueError('No numbered Perseus sections found in TEI file')
+  if omitted_fragments:
+   print('NOTE: excluded supplementary fragment sections from numbered text: '
+         +', '.join(omitted_fragments),file=sys.stderr)
+  return OrderedDict(sorted(lines.items())),paragraphs
+ for section in root.iter():
+  if name(section.tag)!='div' or section.get('subtype')!='book':continue
+  book=int(section.get('n'))
+  for line in section.iter():
+   if name(line.tag)!='l' or not line.get('n'):continue
+   if not line.get('n').isdigit():raise ValueError('Non-numeric TEI line number: '+line.get('n'))
+   key=(book,int(line.get('n')))
+   if key in lines:raise ValueError('Duplicate TEI line: '+fmt(key))
+   text=tidy(content(line))
+   if not text:raise ValueError('Empty TEI line: '+fmt(key))
+   lines[key]=text
+   if any(name(x.tag)=='milestone' and x.get('unit')=='para' for x in line.iter()):paragraphs.add(key)
+ if not lines:raise ValueError('No numbered book/line text found in TEI file')
+ return OrderedDict(sorted(lines.items())),paragraphs
+
+def build_literary_units(lines,paragraphs,max_words,min_words,book):
+ """Choose prose-sized units at edition paragraphs or sentence punctuation."""
+ units=[];chapters=OrderedDict()
+ for key in lines:chapters.setdefault(key[0],[]).append(key)
+ for chapter,keys in chapters.items():
+  start=0
+  while start<len(keys):
+   end=start;words=0
+   while end<len(keys) and (words+len(lines[keys[end]].split())<=max_words or end==start):
+    words+=len(lines[keys[end]].split());end+=1
+   if end<len(keys):
+    candidates=[];running=0
+    for i in range(start,end):
+     running+=len(lines[keys[i]].split())
+     if running<min_words:continue
+     paragraph=keys[i+1] in paragraphs
+     sentence=bool(re.search(r'[.;;?!]\s*[”’»]?$' ,lines[keys[i]]))
+     if paragraph or sentence:candidates.append((i+1,paragraph,sentence))
+    if candidates:
+     target=start+(end-start)*.75
+     end,paragraph,sentence=max(candidates,key=lambda x:(int(x[1])*2+int(x[2])-abs(x[0]-target)/max(1,end-start),x[0]))
+     kind='editorial_paragraph' if paragraph else 'sentence_punctuation'
+     evidence='TEI paragraph marker' if paragraph else 'Greek edition punctuation'
+     status='provisional'
+    else:kind='size_constrained_low_confidence';evidence='no paragraph or sentence boundary found';status='review_recommended'
+   else:kind='book_boundary';evidence=f'end of book {chapter}';status='provisional'
+   part=keys[start:end];count=sum(len(lines[k].split()) for k in part)
+   if count>max_words:status='oversize_single_verse'
+   units.append({'book':book,'unit':len(units)+1,'start':fmt(part[0]),'end':fmt(part[-1]),
+    'verses':len(part),'words':count,'primary_language':'greek','secondary_language':'',
+    'boundary_type':kind,'boundary_evidence':evidence,'boundary_note':'heuristic; review speech and sentence context',
+    'status':status})
+   start=end
+ return units
 
 def parse_boundary_tsv(path,verses):
  """Require traceable edition evidence; external marks aren't authenticated here."""
@@ -352,6 +440,8 @@ def main(argv=None):
  p.add_argument('--lxx-code',help='Override OpenLXX code for OT comparison')
  p.add_argument('--primary-lxx-code',help='Use OpenLXX book as primary (deuterocanonical and other Greek works)')
  p.add_argument('--primary-tsv',type=Path,help='Original-language TSV with ref and text columns')
+ p.add_argument('--perseus-tei',type=Path,help='Local Perseus Greek TEI XML with book/line or section/subsection addresses')
+ p.add_argument('--export-primary-tsv',type=Path,help='Write extracted original-language book/line text to TSV')
  p.add_argument('--primary-language',choices=['hebrew','greek','aramaic','geez','syriac','other'],help='Required for --primary-tsv')
  p.add_argument('--secondary-tsv',type=Path,help='Optional same-reference original-language comparison TSV')
  p.add_argument('--secondary-language',choices=['hebrew','greek','aramaic','geez','syriac','other'],default='greek')
@@ -378,14 +468,23 @@ def main(argv=None):
   if not safe_book:p.error('book must contain a valid filename character')
   args.out=Path(f'units_{safe_book}.csv')
  if args.max_words<1 or args.min_words<1:p.error('--max-words and --min-words must be positive')
- if args.primary_tsv and args.primary_lxx_code:p.error('Choose one custom primary source')
+ if sum(bool(x) for x in (args.primary_tsv,args.primary_lxx_code,args.perseus_tei))>1:p.error('Choose one custom primary source')
+ if args.export_primary_tsv and not args.perseus_tei:p.error('--export-primary-tsv requires --perseus-tei')
  with tempfile.TemporaryDirectory(prefix='original_language_sources_') as temp:
   tmp=Path(temp)
   def local(kind,code,path):
    if path:return path
    dest=tmp/(kind+('.csv' if kind=='rp' else '.xml'))
    dest.write_bytes(fetch(kind,code));return dest
-  if args.primary_tsv:
+  paragraphs=set()
+  if args.perseus_tei:
+   verses,paragraphs=parse_perseus_tei(args.perseus_tei);breaks={};intra=[];lang='greek'
+   if args.export_primary_tsv:
+    args.export_primary_tsv.parent.mkdir(parents=True,exist_ok=True)
+    with args.export_primary_tsv.open('w',encoding='utf-8',newline='') as f:
+     writer=csv.writer(f,delimiter='\t');writer.writerow(['ref','text'])
+     writer.writerows((fmt(k),v) for k,v in verses.items())
+  elif args.primary_tsv:
    if not args.primary_language:p.error('--primary-language required with --primary-tsv')
    verses=parse_tsv(args.primary_tsv);breaks={};intra=[];lang=args.primary_language
   elif args.primary_lxx_code:
@@ -404,8 +503,10 @@ def main(argv=None):
    second=parse_rp(local('rp',RP_CODES[args.book],args.rp_file));second_lang='greek'
   elif args.book in OT and args.lxx_db and not (args.primary_tsv or args.primary_lxx_code):
    second=parse_lxx(args.lxx_db,args.lxx_code or LXX_CODES[args.book]);second_lang='greek'
-  units=build_units(verses,breaks,second,lang,second_lang,args.max_words,args.min_words,
-                    psalm_units=args.book=='Ps',book=args.book)
+  units=(build_literary_units(verses,paragraphs,args.max_words,args.min_words,args.book)
+         if args.perseus_tei else
+         build_units(verses,breaks,second,lang,second_lang,args.max_words,args.min_words,
+                     psalm_units=args.book=='Ps',book=args.book))
   for u in units:u['book']=args.book
   if args.out.is_dir():raise ValueError('--out must be a CSV filename, not a directory')
   args.out.parent.mkdir(parents=True,exist_ok=True)
