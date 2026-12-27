@@ -110,3 +110,29 @@ Register the prepared work for the translation page and reader with
 `python3 register_athpol.py`. Enter `AthPol 1` or `Constitution of the
 Athenians 1` to open its first section. Translation requests use the shared
 literary translation template.
+
+## Read-only MCP study server
+
+`study_mcp.py` gives Codex access to the current completed translation units.
+It offers `list_works`, `get_passage` (including notes and optional surrounding
+verse numbers), and `search_corpus` (literal phrase search with pagination).
+The server opens `translations.sqlite` in SQLite read-only mode and builds its
+search index in memory. Literary paragraph addresses are estimates. Passage
+results include source references without a current completed unit when the
+registered source file is available; an absent coverage list means the source
+file was unavailable. Passage text comes from indexed spans, so presentation
+and quotation adjustments made only by the reader may differ.
+
+Create a Python environment and install the MCP SDK (on Debian/Ubuntu, install
+`python3-venv` first if necessary):
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install 'mcp[cli]'
+codex mcp add corpus-study -- "$PWD/.venv/bin/python" "$PWD/study_mcp.py"
+```
+
+Restart Codex after registering the server. For another database, set
+`STUDY_DB` to its absolute path with `codex mcp add --env STUDY_DB=/path/to/database ...`.
+Codex sends retrieved text to its online model. This server only reads the
+corpus; other Codex tools retain their own permissions.
