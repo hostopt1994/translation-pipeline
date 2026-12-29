@@ -30,16 +30,42 @@ TEMPLATE = """Do a new translation of {reference} into contemporary English usin
 
 LITERARY_TRANSLATION_TEMPLATE = """Do a new translation of {reference} into contemporary English using {work} as the textual input. Rely on original-language sources, not on English translations  of original texts. However, you may use interpretive materials written by native Greek speakers. Translate each sentence as a complete and integrated act of communication, preserving its context relationship with surrounding text, but also as a sentence whose meaning can be understood by a native English speaker in isolation. Do not consider the text input to be "poetry", but rather consider it to be an essentially communicative text. Avoid flowery language, but ensure the final result is entirely rendered in contemporary English grammar and terminology, with a style that flows well to the ear of the contemporary modern reader. Allow a sense of the rhythm and rhyme to come through in the translation, but never at the expense of casual readability. Assume the reader is unfamiliar with ancient thoughts or ideas or linguistic concerns or meanings, so amplify all terms and concepts that are unfamiliar to this audience, even if such amplification adds phrases and substantial length to the translated text. Do a pass to be sure that all English senses and meanings are justifiable as possible senses and meanings that the source text can really convey. Limit your response to the translated text; ancillary descriptions and illustrations that do not directly enhance understanding are not required. Include notes on word meanings and connotations that would not be immediately familiar to a contemporary English-speaker. Notes are not technicalities or restatements of what the text already says clearly in English."""
 
+CIVIC_TRANSLATION_TEMPLATE = """Render {reference} from {work} in clear, natural contemporary English, using the supplied original {language} text as the textual evidence. Preserve each sentence's meaning and its relationship to the surrounding argument; make the prose flow naturally without adding claims, modern political assumptions, or interpretations that the original does not support. Explain unfamiliar historical, legal, and political terms where necessary for a contemporary reader, and use notes for significant ambiguities and concepts that cannot be clarified accurately in the text. Favor a clarity in contemporary English communication, even if it means that phrase, sentence, or paragraph structures are altered, lengthened, or shortened. Translate everything in a vocabulary that is immediately comprehensible to the contemporary native English speaker; avoid archaic words or phrase structures. Preserve the author's distinctions, reasoning, qualifications, and exclusions even when they differ from contemporary ideas. Check the result against the supplied original for omissions, invented meanings, and misleading changes. Return only the rendered text and any explanatory notes."""
+
+CIVIC_SOURCE_LANGUAGES = {'1 Locke':'English', '2 Locke':'English',
+                          'Declaration':'English', '1 Rousseau':'French','2 Rousseau':'French',
+                          '3 Rousseau':'French','4 Rousseau':'French'}
+CIVIC_SOURCE_LANGUAGES.update({name: 'English' for name in
+                               ('Articles', 'Preamble', 'Constitution', 'Amendments')})
+
 LITERARY_SOURCES = {
     'Odyssey': ('Homer, Odyssey, Greek text edited by A. T. Murray (1919), '
                 'Perseus Digital Library, urn:cts:greekLit:tlg0012.tlg002.perseus-grc2'),
     'AthPol': ('Aristotle, Constitution of the Athenians, Greek text edited by '
                'Frederic G. Kenyon (Oxford Classical Texts, 1920), Perseus Digital Library, '
                'urn:cts:greekLit:tlg0086.tlg003.perseus-grc2'),
+    '1 Locke': 'John Locke, First Treatise of Government, 1764 English edition, Wikisource',
+    '2 Locke': 'John Locke, Second Treatise of Government, English text, Project Gutenberg 7370',
+    'Declaration': 'Declaration of Independence, English transcription, U.S. National Archives',
+    'Articles': 'Articles of Confederation, English transcription, U.S. National Archives',
+    'Preamble': 'Preamble to the Constitution of the United States, English transcription, U.S. National Archives',
+    'Constitution': 'Constitution of the United States, English transcription, U.S. National Archives',
+    'Amendments': 'Amendments I–XXVII to the Constitution of the United States, English transcriptions, U.S. National Archives',
+    **{f'{book} Rousseau': 'Jean-Jacques Rousseau, Du contrat social, 1762 French edition, Wikisource'
+       for book in range(1,5)},
 }
 LITERARY_WORK_NAMES = {
     'Odyssey': "Homer's Odyssey",
     'AthPol': "Aristotle's Constitution of the Athenians",
+    '1 Locke': "John Locke's First Treatise of Government",
+    '2 Locke': "John Locke's Second Treatise of Government",
+    'Declaration': 'the United States Declaration of Independence',
+    'Articles': 'the Articles of Confederation',
+    'Preamble': 'the Preamble to the Constitution of the United States',
+    'Constitution': 'the Constitution of the United States',
+    'Amendments': 'the Amendments to the Constitution of the United States',
+    **{f'{book} Rousseau': f"Jean-Jacques Rousseau's Du contrat social, Book {book}"
+       for book in range(1,5)},
 }
 
 # Unambiguous built-in book aliases; unknown works require explicit --sources.
@@ -140,8 +166,10 @@ def text_for_unit(row, corpus, source_name):
             gaps.extend((k[0],v) for v in range(k[1]+1,next_k[1]))
     gap_note=(f'\nSOURCE VERSE NUMBERING NOTE: This source has no text at these verse addresses: '
               f'{", ".join(f"{ch}:{v}" for ch,v in gaps)}. Do not invent translation text for them.' if gaps else '')
-    return (f'PRIMARY ORIGINAL-LANGUAGE TEXT — {source_name}. Use this as your translation evidence; '
-            f'do not use English, Latin, or Greek translations of a Hebrew composition.\n'
+    source_instruction=('Use the supplied original text as your evidence.\n'
+                        if row['book'] in CIVIC_SOURCE_LANGUAGES else
+                        'Use this as your translation evidence; do not use English, Latin, or Greek translations of a Hebrew composition.\n')
+    return (f'PRIMARY ORIGINAL-LANGUAGE TEXT — {source_name}. '+source_instruction
             +'\n'.join(lines)+gap_note)
 
 def parse_verse(s):
@@ -408,11 +436,17 @@ def schema():
 
 def index_prompt(row, raw):
     if row['book'] in LITERARY_SOURCES:
+        source_unit=('paragraph' if row['book'] in CIVIC_SOURCE_LANGUAGES else
+                     'line')
+        address_rule=(
+            'Use chapter:verse addresses. For Locke, use the treatise chapter number as chapter and Locke’s original numbered section as verse. For Rousseau, use the original chapter number and the paragraph number within that chapter. For the Declaration, use chapter 1 and the paragraph number. For the Articles of Confederation, use the original Article number as chapter and the paragraph number within that Article as verse. For the Constitution, use the original Article number as chapter and the original Section number as verse. For the Preamble, use 1:1. For Amendments, use the amendment number as chapter and the original Section number as verse; an amendment without numbered sections uses verse 1.'
+            if row['book'] in CIVIC_SOURCE_LANGUAGES else
+            f'For each paragraph, estimate only its starting source {source_unit} in chapter:verse form (exactly two numbers, for example 1:25).')
         return f'''Index this existing literary translation for a database; do not translate or rewrite it.
 Work and source range: {row['reference']} ({row['start']} to {row['end']}).
 Return one ordered segment for each paragraph of translated prose, plus the explanatory notes. Preserve the original translation text, punctuation, paragraph breaks, and dialogue exactly.
-For each paragraph, estimate only its starting source line in book:line form (exactly two numbers, for example 1:25). Set start_verse and end_verse to that same estimated address. Do not try to assign a complete or precise source-line range to the paragraph, split a paragraph by source line, or force adjacent paragraphs to cover every source line. Estimates may repeat when the paragraph boundary does not clearly correspond to a new source line; otherwise keep them in paragraph order. Notes may use one estimated source-line address in the same format.
-Notes must come only from the response. If a note's location is unclear, use the translation unit's starting source line.
+{address_rule} Set start_verse and end_verse to that same estimated address. Do not split a translated paragraph between source paragraphs or force adjacent paragraphs to cover every source paragraph. Estimates may repeat when paragraph boundaries do not clearly correspond; otherwise keep them in paragraph order. Notes may use one estimated source address in the same format.
+Notes must come only from the response. If a note's location is unclear, use the translation unit's starting source address.
 
 ORIGINAL RESPONSE:
 {raw}'''
@@ -666,7 +700,10 @@ def run(args):
                                              parse_verse(row['start'])<=k<=parse_verse(row['end'])))
         # Never build a prompt from an arbitrary verse, an indexing span, or a truncated unit.
         assert row['reference'] == full_unit_reference(row)
-        if row['book'] in LITERARY_SOURCES:
+        if row['book'] in CIVIC_SOURCE_LANGUAGES:
+            prompt=CIVIC_TRANSLATION_TEMPLATE.format(reference=full_unit_reference(row),
+                    work=LITERARY_WORK_NAMES[row['book']],language=CIVIC_SOURCE_LANGUAGES[row['book']])+'\n\n'+original
+        elif row['book'] in LITERARY_SOURCES:
             prompt=LITERARY_TRANSLATION_TEMPLATE.format(reference=full_unit_reference(row),
                                                         work=LITERARY_WORK_NAMES.get(row['book'],row['book']),
                                                         sources=sources)+'\n\n'+original
@@ -688,99 +725,107 @@ def run(args):
     plan_client=ChatGPTPlan(args.chatgpt_profile)
     available=plan_client.models()
     if not available:raise RuntimeError('No ChatGPT model is available for this account.')
-    plan_model=available[0]
+    plan_model='gpt-6.1-terra'
+    if plan_model not in available:
+        raise RuntimeError(
+            'Raw translations require gpt-6.1-terra, but that model is not available '
+            'for this ChatGPT account. No fallback model will be used.')
     if args.index_model and args.index_model not in available:
         raise RuntimeError(f'Indexing model {args.index_model!r} is not available for this ChatGPT account.')
     db=db_open(args.db)
-    stored_model=f'chatgpt-plan/{plan_model}'
-    queued=[]
-    if args.reindex_id is not None:
-        if len(jobs)!=1:raise ValueError('--reindex-id requires exactly one translation unit')
-        row=jobs[0][0]
-        stored=db.execute('SELECT book,start_verse,end_verse,raw_translation,status FROM translations WHERE id=?',
-                          (args.reindex_id,)).fetchone()
-        if (not stored or (stored[0],stored[1],stored[2])!=(row['book'],row['start'],row['end'])
-                or not stored[3] or stored[4]=='translation_incomplete'):
-            raise ValueError('The selected stored translation does not match this unit or has no raw text.')
-        with db:
-            db.execute('DELETE FROM spans WHERE translation_id=?',(args.reindex_id,))
-            db.execute('UPDATE translations SET status=?,structure_response_id=NULL,index_response=NULL,error=NULL,updated_at=? WHERE id=?',
-                       ('translated',utc(),args.reindex_id))
-        queued=[(args.reindex_id,row,jobs[0][2])]
-    else:
-        for row,sources,prompt in jobs:
-            tid,status=insert_unit(db,row,sources,stored_model,prompt,force=args.force)
-            if status=='complete':
-                print(f'[skip] {row["reference"]} already complete')
-            else: queued.append((tid,row,prompt))
-    if not queued:
-        print('All requested units are already complete.')
-        return
-    print(f'Queued {len(queued)} ChatGPT plan jobs. Results saved immediately to {args.db}')
-    for i,(tid,row,prompt) in enumerate(queued,1):
-        ref=row['reference']
-        print(f'[{i}/{len(queued)}] {ref}',flush=True)
-        try:
-            stored=db.execute('SELECT raw_translation,status FROM translations WHERE id=?',(tid,)).fetchone()
-            existing=stored[0] if stored and stored[1]!='translation_incomplete' else None
-            response_stage='translation'
-            index_response_text=None
-            if not existing:
-                raw=plan_client.response({'model':plan_model,'reasoning':{'effort':args.reasoning_effort},
-                    'input':[{'role':'user','content':prompt}]})
+    try:
+        stored_model=f'chatgpt-plan/{plan_model}'
+        queued=[]
+        if args.reindex_id is not None:
+            if len(jobs)!=1:raise ValueError('--reindex-id requires exactly one translation unit')
+            row=jobs[0][0]
+            stored=db.execute('SELECT book,start_verse,end_verse,raw_translation,status FROM translations WHERE id=?',
+                              (args.reindex_id,)).fetchone()
+            if (not stored or (stored[0],stored[1],stored[2])!=(row['book'],row['start'],row['end'])
+                    or not stored[3] or stored[4]=='translation_incomplete'):
+                raise ValueError('The selected stored translation does not match this unit or has no raw text.')
+            with db:
+                db.execute('DELETE FROM spans WHERE translation_id=?',(args.reindex_id,))
+                db.execute('UPDATE translations SET status=?,structure_response_id=NULL,index_response=NULL,error=NULL,updated_at=? WHERE id=?',
+                           ('translated',utc(),args.reindex_id))
+            queued=[(args.reindex_id,row,jobs[0][2])]
+        else:
+            for row,sources,prompt in jobs:
+                tid,status=insert_unit(db,row,sources,stored_model,prompt,force=args.force)
+                if status=='complete':
+                    print(f'[skip] {row["reference"]} already complete')
+                else: queued.append((tid,row,prompt))
+        if not queued:
+            print('All requested units are already complete.')
+            return
+        print(f'Queued {len(queued)} ChatGPT plan jobs. Results saved immediately to {args.db}')
+        for i,(tid,row,prompt) in enumerate(queued,1):
+            ref=row['reference']
+            print(f'[{i}/{len(queued)}] {ref}',flush=True)
+            try:
+                stored=db.execute('SELECT raw_translation,status FROM translations WHERE id=?',(tid,)).fetchone()
+                existing=stored[0] if stored and stored[1]!='translation_incomplete' else None
+                response_stage='translation'
+                index_response_text=None
+                if not existing:
+                    raw=plan_client.response({'model':plan_model,'reasoning':{'effort':args.reasoning_effort},
+                        'input':[{'role':'user','content':prompt}]})
+                    with db:
+                        updated=db.execute('UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=NULL,updated_at=? WHERE id=?',
+                                           (raw,None,'translated',utc(),tid))
+                        if updated.rowcount!=1:
+                            raise RuntimeError('The queued translation record was removed during this request; retry this unit.')
+                    print(f'  Translation stored ({len(raw)} characters)')
+                else: raw=existing
+                if args.no_index:
+                    print('  Index pass disabled; raw translation preserved')
+                    continue
+                response_stage='index'
+                payload={'model':args.index_model or plan_model,
+                         'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},
+                         'input':[{'role':'user','content':index_prompt(row,raw)}],
+                         'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}}
+                index_response_text=plan_client.response(payload)
+                data=json.loads(index_response_text);response_id=None
+                if index_response_text is None:
+                    index_response_text=json.dumps(data,ensure_ascii=False,indent=2)
                 with db:
-                    updated=db.execute('UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=NULL,updated_at=? WHERE id=?',
-                                       (raw,None,'translated',utc(),tid))
-                    if updated.rowcount!=1:
-                        raise RuntimeError('The queued translation record was removed during this request; retry this unit.')
-                print(f'  Translation stored ({len(raw)} characters)')
-            else: raw=existing
-            if args.no_index:
-                print('  Index pass disabled; raw translation preserved')
-                continue
-            response_stage='index'
-            payload={'model':args.index_model or plan_model,
-                     'reasoning':{'effort':args.index_reasoning_effort or args.reasoning_effort},
-                     'input':[{'role':'user','content':index_prompt(row,raw)}],
-                     'text':{'format':{'type':'json_schema','name':'translation_index','strict':True,'schema':schema()}}}
-            index_response_text=plan_client.response(payload)
-            data=json.loads(index_response_text);response_id=None
-            if index_response_text is None:
-                index_response_text=json.dumps(data,ensure_ascii=False,indent=2)
-            with db:
-                db.execute('UPDATE translations SET index_response=? WHERE id=?',(index_response_text,tid))
-            store_structure(db,tid,row,data,response_id,corpora[row['book']][0],preserve_notes=args.keep_notes)
-            print(f'  Indexed {len(data["segments"])} passage spans and {len(data["notes"])} notes')
-        except ResponseNotCompletedError as e:
-            msg=str(e)
-            with db:
-                if response_stage=='translation':
-                    db.execute('''UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=?,updated_at=? WHERE id=?''',
-                               (e.partial_text or None,e.response_id,'translation_incomplete',msg[:3000],utc(),tid))
-                else:
-                    db.execute('UPDATE translations SET status=?,index_response=?,error=?,updated_at=? WHERE id=?',
-                               ('needs_review',e.partial_text, msg[:3000],utc(),tid))
-            print(f'  [incomplete response] {msg}',file=sys.stderr)
-            if e.partial_text:print(f'  Partial text preserved ({len(e.partial_text)} characters)')
-            if args.stop_on_error:raise
-        except (RuntimeError,ValueError,KeyError,json.JSONDecodeError) as e:
-            msg=str(e)
-            with db:
-                db.execute('UPDATE translations SET status=?,index_response=COALESCE(?,index_response),error=?,updated_at=? WHERE id=?',
-                           ('needs_review',index_response_text,msg[:3000],utc(),tid))
-            print(f'  [needs review] {msg}',file=sys.stderr)
-            if args.stop_on_error:raise
-        if args.delay:time.sleep(args.delay)
-    cleanup_incomplete_for_completed_units(db)
-    status=dict(db.execute('SELECT status,COUNT(*) FROM translations GROUP BY status').fetchall())
-    print(f'Finished. Database: {args.db}. Status counts: {status}')
-    incomplete=db.execute('''SELECT id,book,reference,status,error FROM translations
-        WHERE status IN ('needs_review','pending','translation_incomplete') ORDER BY book,start_verse,end_verse,id''').fetchall()
-    if incomplete:
-        print('Units needing attention:')
-        for tid,book,reference,state,error in incomplete:
-            detail=f' — {error}' if error else ''
-            print(f'  [{state}] {reference} (record {tid}){detail}')
+                    db.execute('UPDATE translations SET index_response=? WHERE id=?',(index_response_text,tid))
+                store_structure(db,tid,row,data,response_id,corpora[row['book']][0],preserve_notes=args.keep_notes)
+                print(f'  Indexed {len(data["segments"])} passage spans and {len(data["notes"])} notes')
+            except ResponseNotCompletedError as e:
+                msg=str(e)
+                with db:
+                    if response_stage=='translation':
+                        db.execute('''UPDATE translations SET raw_translation=?,translation_response_id=?,status=?,error=?,updated_at=? WHERE id=?''',
+                                   (e.partial_text or None,e.response_id,'translation_incomplete',msg[:3000],utc(),tid))
+                    else:
+                        db.execute('UPDATE translations SET status=?,index_response=?,error=?,updated_at=? WHERE id=?',
+                                   ('needs_review',e.partial_text, msg[:3000],utc(),tid))
+                print(f'  [incomplete response] {msg}',file=sys.stderr)
+                if e.partial_text:print(f'  Partial text preserved ({len(e.partial_text)} characters)')
+                if args.stop_on_error:raise
+            except (RuntimeError,ValueError,KeyError,json.JSONDecodeError) as e:
+                msg=str(e)
+                with db:
+                    db.execute('UPDATE translations SET status=?,index_response=COALESCE(?,index_response),error=?,updated_at=? WHERE id=?',
+                               ('needs_review',index_response_text,msg[:3000],utc(),tid))
+                print(f'  [needs review] {msg}',file=sys.stderr)
+                if args.stop_on_error:raise
+            if args.delay:time.sleep(args.delay)
+        with db:
+            cleanup_incomplete_for_completed_units(db)
+        status=dict(db.execute('SELECT status,COUNT(*) FROM translations GROUP BY status').fetchall())
+        print(f'Finished. Database: {args.db}. Status counts: {status}')
+        incomplete=db.execute('''SELECT id,book,reference,status,error FROM translations
+            WHERE status IN ('needs_review','pending','translation_incomplete') ORDER BY book,start_verse,end_verse,id''').fetchall()
+        if incomplete:
+            print('Units needing attention:')
+            for tid,book,reference,state,error in incomplete:
+                detail=f' — {error}' if error else ''
+                print(f'  [{state}] {reference} (record {tid}){detail}')
+    finally:
+        db.close()
 
 
 def lookup(args):

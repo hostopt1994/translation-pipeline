@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ScriptureReader"
+rootProject.name = "CommonTexts"
 include(":app")

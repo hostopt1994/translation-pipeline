@@ -1,4 +1,4 @@
-# Scripture Reader for Android
+# Common Texts for Android
 
 The Android app packages the static reader site in its assets and has no
 `INTERNET` permission. It is usable on first launch without a network

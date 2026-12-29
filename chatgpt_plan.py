@@ -109,7 +109,7 @@ class ChatGPTPlan:
             def do_GET(inner):
                 q=urllib.parse.parse_qs(urllib.parse.urlsplit(inner.path).query)
                 result.update({k:v[0] for k,v in q.items() if v})
-                body=b'<html><body>ChatGPT connected. Return to the Scripture app.</body></html>'
+                body=b'<html><body>ChatGPT connected. Return to Common Texts.</body></html>'
                 inner.send_response(200);inner.send_header('Content-Type','text/html');inner.send_header('Content-Length',str(len(body)));inner.end_headers();inner.wfile.write(body)
             def log_message(inner,*a):pass
         server.RequestHandlerClass=H

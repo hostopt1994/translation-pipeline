@@ -121,7 +121,7 @@ def parse_tsv(path):
  return OrderedDict(sorted(result.items()))
 
 def parse_perseus_tei(path):
- """Read Perseus Greek TEI as Odyssey book/line or prose section/subsection."""
+ """Read Perseus Greek TEI as book/line, section/subsection, or book/chapter."""
  root=ET.parse(path).getroot(); lines=OrderedDict(); paragraphs=set()
  def content(node):
   pieces=[node.text or '']
@@ -129,6 +129,25 @@ def parse_perseus_tei(path):
    if name(child.tag) not in ('note','milestone'):pieces.append(content(child))
    pieces.append(child.tail or '')
   return ''.join(pieces)
+ # Some TEI works use nested book/chapter/section structure. Group sections
+ # within each chapter so existing references remain book:chapter.
+ historical_books=[node for node in root.iter() if name(node.tag)=='div'
+                   and node.get('subtype')=='book'
+                   and any(name(child.tag)=='div' and child.get('subtype')=='chapter'
+                           for child in node)]
+ if historical_books:
+  for book in historical_books:
+   if not (book.get('n') or '').isdigit():raise ValueError('Non-numeric Perseus book number: '+str(book.get('n')))
+   for chapter in book:
+    if name(chapter.tag)!='div' or chapter.get('subtype')!='chapter':continue
+    if not (chapter.get('n') or '').isdigit():raise ValueError('Non-numeric Perseus chapter number: '+str(chapter.get('n')))
+    key=(int(book.get('n')),int(chapter.get('n')))
+    if key in lines:raise ValueError('Duplicate Perseus chapter: '+fmt(key))
+    text=tidy(content(chapter))
+    if not text:raise ValueError('Empty Perseus chapter: '+fmt(key))
+    lines[key]=text;paragraphs.add(key)
+  if not lines:raise ValueError('No numbered Perseus chapters found in TEI file')
+  return OrderedDict(sorted(lines.items())),paragraphs
  prose_sections=[node for node in root.iter()
                  if name(node.tag)=='div' and node.get('subtype')=='section']
  prose_subsections=[node for node in root.iter()
@@ -373,6 +392,9 @@ def build_units(verses,initial,secondary,lang,second_lang,max_words,min_words,ps
    if (33,verse_number) in keys[:-1]:
     initial[(33,verse_number)]=('editorial_paragraph','Numbers 33 itinerary section boundary')
  if book=='Deut':
+  # The statement in 2:16 introduces the following unit.
+  initial.pop((2,16),None)
+  if (2,15) in keys[:-1]:initial[(2,15)]=('editorial_paragraph','Deuteronomy 2:16 begins the following unit')
   # Deuteronomy 27:15–26 is a single sequence of covenant curses.
   for verse_number in range(15,26):initial.pop((27,verse_number),None)
   if (27,14) in keys[:-1]:initial[(27,14)]=('editorial_paragraph','Deuteronomy 27:15–26 covenant curse section boundary')

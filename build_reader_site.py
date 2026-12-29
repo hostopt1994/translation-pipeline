@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Export the current reader as a self-contained static site for web and Android."""
 from __future__ import annotations
+import argparse
 import csv
 import hashlib
 import json
@@ -16,6 +17,8 @@ MANIFEST=OUT/'.export-manifest.json'
 MANIFEST_VERSION=1
 
 ALIASES={
+    '1 Locke':['1 Locke'],
+    '2 Locke':['2 Locke'],
     'Ps':['Psalm'], 'John':['Jn'], 'Luke':['Lk'], 'Mark':['Mrk'],
     '1John':['1 Jn'], '2John':['2 Jn'], '3John':['3 Jn'],
     '1Sam':['First Samuel','I Samuel'], '2Sam':['Second Samuel','II Samuel'],
@@ -82,7 +85,11 @@ def translation_fingerprints(db):
         result.setdefault(book,[]).append((start,end,digest))
     return result
 
-def main():
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Export all changed reader pages or selected books and chapters.')
+    parser.add_argument('--book',action='append',default=[],metavar='BOOK',help='Export every chapter in a book; repeat to select multiple books.')
+    parser.add_argument('--page',action='append',default=[],metavar='BOOK:CHAPTER',help='Export one chapter; repeat to select multiple pages.')
+    args=parser.parse_args(argv)
     OUT.mkdir(parents=True,exist_ok=True)
     previous=load_manifest()
     with app.db_open() as db:
@@ -94,15 +101,34 @@ def main():
         _,tsv,_=app.corpus_for(book)
         with tsv.open(encoding='utf-8',newline='') as source:
             chapters=sorted({app.verse(row['ref'])[0] for row in csv.DictReader(source,delimiter='\t')})
-        names=[book,app.BOOK_FULL_NAMES.get(book,book),*ALIASES.get(book,[])]
+        names=([app.BOOK_FULL_NAMES[book]] if book in ('1 Locke','2 Locke') else
+               [book,app.BOOK_FULL_NAMES.get(book,book),*ALIASES.get(book,[])])
         catalog.append({'id':book,'name':app.BOOK_FULL_NAMES.get(book,book),'names':names,'chapters':chapters})
         for chapter in chapters:
             page_sources[(book,chapter)]=(tsv,chapters)
     if not page_sources:raise RuntimeError('No configured reader books are available to export.')
+    selective=bool(args.book or args.page)
+    chosen=set()
+    for name in args.book:
+        try:book,_,_,_=app.parse_reader_reference(name)
+        except ValueError as exc:parser.error(str(exc))
+        matches={key for key in page_sources if key[0]==book}
+        if not matches:parser.error(f'{name} is not registered for export.')
+        chosen.update(matches)
+    for name in args.page:
+        match=re.fullmatch(r'\s*(.+?):(\d+)\s*',name)
+        if not match:parser.error(f'Invalid page {name!r}; use BOOK:CHAPTER, e.g. AthPol:1.')
+        try:book,_,_,_=app.parse_reader_reference(match.group(1))
+        except ValueError as exc:parser.error(str(exc))
+        key=(book,int(match.group(2)))
+        if key not in page_sources:parser.error(f'{name} is not a registered reader page.')
+        chosen.add(key)
     renderer_hash=json_hash((file_hash(Path(__file__)),file_hash(Path(app.__file__))))
     catalog_hash=json_hash((catalog,contents_markup))
-    next_pages={};rebuilt=0;skipped=0;source_hashes={}
+    next_pages=dict(previous.get('pages',{})) if selective else {}
+    rebuilt=0;skipped=0;source_hashes={}
     for (book,chapter),(tsv,chapters) in page_sources.items():
+        if selective and (book,chapter) not in chosen:continue
         rel=f'{book}/{chapter}.html';target=OUT/rel
         source_key=str(tsv)
         if source_key not in source_hashes:source_hashes[source_key]=file_hash(tsv)
@@ -114,7 +140,7 @@ def main():
         if book=='Job':relevant=translations.get(book,[])
         fingerprint=json_hash((renderer_hash,catalog_hash,source_hash,relevant))
         next_pages[rel]=fingerprint
-        if previous.get('pages',{}).get(rel)==fingerprint and target.is_file():
+        if not selective and previous.get('pages',{}).get(rel)==fingerprint and target.is_file():
             skipped+=1
             continue
         target.parent.mkdir(parents=True,exist_ok=True)
@@ -123,19 +149,20 @@ def main():
         temporary.write_text(page,encoding='utf-8')
         temporary.replace(target)
         rebuilt+=1
-    for stale in set(previous.get('pages',{}))-set(next_pages):
+    for stale in (() if selective else set(previous.get('pages',{}))-set(next_pages)):
         target=OUT/stale
         if target.is_file():target.unlink()
         if target.parent.exists() and not any(target.parent.iterdir()):target.parent.rmdir()
-    first_rel='Gen/1.html' if 'Gen/1.html' in next_pages else next(iter(next_pages))
-    first=OUT/first_rel
-    html=first.read_text(encoding='utf-8')
-    html=html.replace('window.READER_ROOT="../";','window.READER_ROOT="./";')
-    html=html.replace('<script src="../offline.js"></script>','<script src="./offline.js"></script>')
-    book=first.parent.name
-    html=re.sub(r'href="(\d+\.html)"',lambda m:f'href="{book}/{m.group(1)}"',html)
-    html=re.sub(r'href="\.\./([^/\"]+)/(\d+\.html)"',r'href="\1/\2"',html)
-    (OUT/'index.html').write_text(html,encoding='utf-8')
+    first_rel='Gen/1.html' if ('Gen',1) in page_sources else f'{next(iter(page_sources))[0]}/{next(iter(page_sources))[1]}.html'
+    if not selective or any(first_rel==f'{book}/{chapter}.html' for book,chapter in chosen):
+        first=OUT/first_rel
+        html=first.read_text(encoding='utf-8')
+        html=html.replace('window.READER_ROOT="../";','window.READER_ROOT="./";')
+        html=html.replace('<script src="../offline.js"></script>','<script src="./offline.js"></script>')
+        book=first.parent.name
+        html=re.sub(r'href="(\d+\.html)"',lambda m:f'href="{book}/{m.group(1)}"',html)
+        html=re.sub(r'href="\.\./([^/\"]+)/(\d+\.html)"',r'href="\1/\2"',html)
+        (OUT/'index.html').write_text(html,encoding='utf-8')
     MANIFEST.write_text(json.dumps({'version':MANIFEST_VERSION,'pages':next_pages},
                                    ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(f'Exported {rebuilt} changed pages; skipped {skipped} unchanged pages '

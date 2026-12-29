@@ -1,0 +1,21 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+1 Rousseau,1,1:1,1:2,2,170,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,2,2:1,2:5,5,391,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,3,2:6,2:9,4,319,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,4,3:1,3:4,4,334,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,5,4:1,4:4,4,313,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,6,4:5,4:7,3,301,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,7,4:8,4:9,2,183,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,8,4:10,4:11,2,293,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,9,4:12,4:14,3,345,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,10,5:1,5:3,3,293,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,11,6:1,6:5,5,298,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,12,6:6,6:8,3,171,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,13,6:9,6:10,2,429,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,14,7:1,7:4,4,369,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,15,7:5,7:8,4,323,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,16,8:1,8:3,3,344,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+1 Rousseau,17,9:1,9:2,2,245,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,18,9:3,9:4,2,272,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,19,9:5,9:6,2,237,french,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+1 Rousseau,20,9:7,9:8,2,236,french,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional

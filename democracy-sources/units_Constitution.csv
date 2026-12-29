@@ -1,0 +1,14 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+Constitution,1,1:1,1:2,2,318,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Constitution,2,1:3,1:4,2,422,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Constitution,3,1:5,1:6,2,321,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Constitution,4,1:7,1:7,1,315,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Constitution,5,1:8,1:8,1,428,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Constitution,6,1:9,1:10,2,442,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Constitution,7,2:1,2:1,1,663,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+Constitution,8,2:2,2:4,3,351,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Constitution,9,3:1,3:3,3,364,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Constitution,10,4:1,4:4,4,320,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Constitution,11,5:1,5:1,1,143,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Constitution,12,6:1,6:1,1,154,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Constitution,13,7:1,7:1,1,320,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional

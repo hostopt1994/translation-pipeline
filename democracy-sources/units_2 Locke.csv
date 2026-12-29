@@ -1,0 +1,167 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+2 Locke,1,1:1,1:2,2,406,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,2,1:3,1:3,1,67,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,3,2:4,2:4,1,161,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,4,2:5,2:5,1,273,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,5,2:6,2:6,1,283,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,6,2:7,2:8,2,449,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,7,2:9,2:10,2,326,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,8,2:11,2:11,1,358,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,9,2:12,2:12,1,218,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,10,2:13,2:13,1,336,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,11,2:14,2:15,2,418,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,12,3:16,3:16,1,209,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,13,3:17,3:18,2,414,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,14,3:19,3:19,1,284,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,15,3:20,3:20,1,269,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,16,3:21,3:21,1,279,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,17,4:22,4:23,2,382,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,18,4:24,4:24,1,207,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,19,5:25,5:26,2,406,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,20,5:27,5:27,1,155,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,21,5:28,5:29,2,413,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,22,5:30,5:31,2,415,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,23,5:32,5:33,2,339,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,24,5:34,5:35,2,389,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,25,5:36,5:36,1,463,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,26,5:37,5:37,1,464,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,27,5:38,5:39,2,442,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,28,5:40,5:41,2,283,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,29,5:42,5:42,1,323,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,30,5:43,5:44,2,438,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,31,5:45,5:45,1,268,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,32,5:46,5:47,2,407,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,33,5:48,5:49,2,330,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,34,5:50,5:51,2,321,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,35,6:52,6:53,2,402,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,36,6:54,6:55,2,229,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,37,6:56,6:56,1,146,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,38,6:57,6:57,1,332,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,39,6:58,6:58,1,171,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,40,6:59,6:59,1,400,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,41,6:60,6:60,1,235,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,42,6:61,6:62,2,442,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,43,6:63,6:64,2,273,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,44,6:65,6:65,1,435,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,45,6:66,6:66,1,306,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,46,6:67,6:67,1,317,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,47,6:68,6:69,2,444,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,48,6:70,6:71,2,308,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,49,6:72,6:72,1,186,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,50,6:73,6:73,1,308,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,51,6:74,6:74,1,611,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,52,6:75,6:76,2,339,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,53,7:77,7:78,2,226,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,54,7:79,7:79,1,283,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,55,7:80,7:81,2,362,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,56,7:82,7:83,2,399,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,57,7:84,7:85,2,232,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,58,7:86,7:86,1,235,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,59,7:87,7:87,1,354,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,60,7:88,7:88,1,273,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,61,7:89,7:89,1,207,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,62,7:90,7:90,1,213,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,63,7:91,7:91,1,494,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,64,7:92,7:92,1,140,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,65,7:93,7:93,1,377,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,66,7:94,7:94,1,590,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,67,8:95,8:96,2,353,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,68,8:97,8:98,2,353,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,69,8:99,8:100,2,211,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,70,8:101,8:101,1,279,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,71,8:102,8:102,1,270,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,72,8:103,8:104,2,289,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,73,8:105,8:105,1,398,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,74,8:106,8:106,1,190,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,75,8:107,8:107,1,473,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,76,8:108,8:108,1,127,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,77,8:109,8:109,1,599,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,78,8:110,8:110,1,266,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,79,8:111,8:111,1,289,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,80,8:112,8:113,2,441,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,81,8:114,8:115,2,311,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,82,8:116,8:117,2,408,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,83,8:118,8:118,1,295,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,84,8:119,8:119,1,248,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,85,8:120,8:121,2,428,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,86,8:122,8:122,1,235,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,87,9:123,9:124,2,317,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,88,9:125,9:126,2,139,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,89,9:127,9:128,2,331,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,90,9:129,9:131,3,427,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,91,10:132,10:133,2,407,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,92,11:134,11:134,1,479,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,93,11:135,11:135,1,554,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,94,11:136,11:136,1,362,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,95,11:137,11:137,1,446,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,96,11:138,11:138,1,356,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,97,11:139,11:140,2,443,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,98,11:141,11:142,2,371,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,99,12:143,12:144,2,309,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,100,12:145,12:146,2,208,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,101,12:147,12:148,2,318,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,102,13:149,13:150,2,413,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,103,13:151,13:151,1,292,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,104,13:152,13:152,1,196,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,105,13:153,13:154,2,443,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,106,13:155,13:155,1,194,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,107,13:156,13:156,1,470,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,108,13:157,13:157,1,286,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,109,13:158,13:158,1,420,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,110,14:159,14:159,1,325,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,111,14:160,14:161,2,250,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,112,14:162,14:162,1,167,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,113,14:163,14:163,1,296,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,114,14:164,14:165,2,370,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,115,14:166,14:167,2,322,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,116,14:168,14:168,1,435,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,117,15:169,15:170,2,309,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,118,15:171,15:171,1,292,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,119,15:172,15:172,1,372,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,120,15:173,15:174,2,207,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,121,16:175,16:175,1,138,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,122,16:176,16:176,1,495,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,123,16:177,16:178,2,430,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,124,16:179,16:180,2,404,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,125,16:181,16:181,1,246,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,126,16:182,16:182,1,366,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,127,16:183,16:183,1,331,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,128,16:184,16:184,1,472,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,129,16:185,16:187,3,387,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,130,16:188,16:190,3,227,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,131,16:191,16:192,2,376,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,132,16:193,16:194,2,391,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,133,16:195,16:195,1,115,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,134,16:196,16:196,1,353,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,135,17:197,17:198,2,353,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,136,18:199,18:199,1,106,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,137,18:200,18:200,1,438,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,138,18:201,18:201,1,115,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,139,18:202,18:203,2,395,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,140,18:204,18:205,2,341,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,141,18:206,18:206,1,245,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,142,18:207,18:207,1,354,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,143,18:208,18:209,2,350,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,144,18:210,18:210,1,256,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+2 Locke,145,19:211,19:211,1,291,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,146,19:212,19:212,1,338,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,147,19:213,19:215,3,376,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,148,19:216,19:217,2,141,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,149,19:218,19:219,2,429,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,150,19:220,19:221,2,323,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,151,19:222,19:222,1,696,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,152,19:223,19:224,2,399,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,153,19:225,19:226,2,361,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,154,19:227,19:227,1,275,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,155,19:228,19:229,2,374,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,156,19:230,19:230,1,409,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,157,19:231,19:231,1,106,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,158,19:232,19:232,1,399,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,159,19:233,19:234,2,368,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,160,19:235,19:235,1,618,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,161,19:236,19:236,1,132,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,162,19:237,19:237,1,350,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,163,19:238,19:238,1,160,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,164,19:239,19:239,1,656,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+2 Locke,165,19:240,19:241,2,228,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+2 Locke,166,19:242,19:243,2,406,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional

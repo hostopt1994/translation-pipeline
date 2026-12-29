@@ -1,0 +1,19 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+Articles,1,1:1,1:2,2,145,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,2,2:1,2:1,1,29,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,3,3:1,3:1,1,61,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,4,4:1,4:3,3,236,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,5,5:1,5:5,5,246,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,6,6:1,6:3,3,184,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Articles,7,6:4,6:5,2,309,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,8,7:1,7:1,1,61,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,9,8:1,8:1,1,128,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,10,9:1,9:1,1,191,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Articles,11,9:2,9:2,1,481,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+Articles,12,9:3,9:4,2,273,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Articles,13,9:5,9:5,1,399,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Articles,14,9:6,9:7,2,284,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,15,10:1,10:1,1,85,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,16,11:1,11:1,1,46,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,17,12:1,12:1,1,59,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+Articles,18,13:1,13:5,5,336,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
