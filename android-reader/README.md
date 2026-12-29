@@ -1,8 +1,9 @@
 # Common Texts for Android
 
-The Android app packages the static reader site in its assets and has no
-`INTERNET` permission. It is usable on first launch without a network
-connection. Content updates arrive with a new app build.
+The Android app packages the static reader site in its assets and works
+offline. An optional, user-triggered Google Drive notes sync needs a network
+connection; reading and editing notes locally do not. Content updates arrive
+with a new app build.
 
 From the repository root, export the reader after translation or reader content
 changes, then build the debug APK:

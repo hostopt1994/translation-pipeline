@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
 import io
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -506,6 +507,7 @@ REQUESTED_UNIT_OVERRIDES={
     'Job':[('30:28','31:8')],
     'Jer':[('42:18','42:22'),('43:1','43:7'),('43:8','43:13'),('44:1','44:6')],
     'Lam':[('3:1','3:18')],
+    'Phlm':[('1:17','1:18'),('1:19','1:19'),('1:20','1:23'),('1:24','1:25')],
 }
 
 def apply_requested_unit_overrides(units, source_verses, requested):
@@ -564,7 +566,9 @@ def merge_short_incomplete_units(db,book,units):
         is_complete=key in completed
         if is_complete:
             groups.append(([row],True))
-        elif row[3] <= 2 and groups and not groups[-1][1]:
+        elif (row[3] <= 2 and groups and not groups[-1][1]
+              and row[5] != 'custom_translation_unit'
+              and groups[-1][0][-1][5] != 'custom_translation_unit'):
             groups[-1][0].append(row)
         else:
             groups.append(([row],False))
@@ -804,6 +808,7 @@ QUOTE_BOUNDARY_OVERRIDES={'Jer':{(4,4):None,(4,7):'”',(7,15):None,(7,19):'”'
                                  (8,9):None,(8,15):'”',(8,16):None,
                                  (9,6):None,(29,14):'”',(31,23):None},
                            'Rom':{(3,12):None,(3,14):None,(3,17):None},
+                           'Rev':{(2,13):None,(2,17):'”',(2,29):'”',(3,6):'”',(3,13):'”',(3,22):'”'},
                            'Deut':{(1,22):None,(1,23):'”'},
                            'Josh':{(4,7):'”',(4,24):'”'},
                            '1Kgs':{(1,13):None},
@@ -858,6 +863,10 @@ def apply_quote_boundary_overrides(book,spans,original_ends=None):
     if not overrides:return spans
     for span in spans:
         boundary=verse((original_ends or {}).get(verse(span[0]),span[1]))
+        if book=='Rev' and verse(span[0])==(2,18):
+            span[2]=re.sub(r'(?m)(^|\n\n)(?=This is what the Son of God says)',r'\1“',span[2],count=1)
+        if book=='Rev' and verse(span[0])==(3,1):
+            span[2]=re.sub(r'(?m)(^|\n\n)(?=This is what the one who holds the seven spirits)',r'\1“',span[2],count=1)
         if book=='Num' and verse(span[0])==(34,2):
             span[2]=span[2].replace('instructions: When you', 'instructions: ‘When you', 1)
         if book=='Num' and boundary==(34,12):
@@ -1059,6 +1068,13 @@ def dan_quote_context(unit_start,spans):
                 span[2]=span[2][:leading]+'‘'+span[2][leading+1:]
     state_overrides={(4,6):['“','‘']} if any(verse(span[0])==(4,6) for span in spans) else None
     return initial_state,state_overrides
+
+def continuing_quote_state_overrides(book,spans):
+    if book=='Rev':
+        targets={(2,14),(3,2),(3,8),(3,15)}
+        overrides={verse(span[0]):['“'] for span in spans if verse(span[0]) in targets}
+        if overrides:return overrides
+    return None
 
 def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False,state_overrides=None):
     """Repeat active curly quotation marks when verse spans force a new line."""
@@ -1836,7 +1852,7 @@ CLEAR_MODERN_CONTROLS_CSS='''
 .reader-note-format-tools button:hover,.reader-note-format-tools button:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
 .reader-note-format-tools button[aria-pressed="true"]{background:var(--reader-accent-soft);border-color:var(--reader-accent);box-shadow:inset 0 0 0 1px var(--reader-accent);color:var(--reader-accent-strong)}
 .reader-header-actions{display:flex;align-items:center;gap:10px}.reader-header-actions>a{font-size:.86em;white-space:nowrap}.reader-menu{position:relative}.reader-menu-toggle{background:transparent;color:var(--reader-ink);border:0;font-size:1.5em;line-height:1;padding:3px 10px}.reader-menu-toggle:hover{background:var(--reader-accent-soft);color:var(--reader-accent-strong)}
-.reader-menu-options{position:absolute;right:0;top:100%;z-index:10;min-width:170px;padding:5px;background:var(--reader-surface);border:1px solid var(--reader-border);border-radius:10px;box-shadow:0 6px 20px #0002}.reader-menu-options[hidden]{display:none}.reader-menu-options button{display:block;width:100%;border:0;background:transparent;color:var(--reader-ink);text-align:left;white-space:nowrap;padding:8px}.reader-menu-options button:hover{background:var(--reader-accent-soft)}
+.reader-menu-options{position:absolute;right:0;top:100%;z-index:10;min-width:170px;padding:5px;background:var(--reader-surface);border:1px solid var(--reader-border);border-radius:10px;box-shadow:0 6px 20px #0002}.reader-menu-options[hidden]{display:none}.reader-menu-options button{display:block;width:100%;border:0;background:transparent;color:var(--reader-ink);text-align:left;white-space:nowrap;padding:8px}.reader-menu-options button:hover{background:var(--reader-accent-soft)}.reader-menu-options #reader-notes-sync-status{display:block;padding:2px 8px;max-width:270px;font-size:.78em;line-height:1.35;overflow-wrap:anywhere;color:var(--reader-muted)}
 .reader-notes-list-dialog{width:min(600px,calc(100vw - 32px));max-height:75dvh;overflow:auto;box-sizing:border-box;border:1px solid var(--reader-border);border-radius:14px;padding:16px;background:var(--reader-surface);color:var(--reader-ink);box-shadow:0 18px 60px #0005}.reader-notes-list-dialog::backdrop{background:#17231d88}.reader-notes-list-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong)}.reader-notes-list{margin-top:10px}.reader-notes-list-entry{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 4px;text-align:left;background:transparent;color:var(--reader-ink);border:0;border-bottom:1px solid var(--reader-border);border-radius:0}.reader-notes-list-entry:hover{background:var(--reader-accent-soft)}.reader-notes-list-entry strong{color:var(--reader-accent-strong)}.reader-notes-list-entry span{white-space:pre-wrap;overflow-wrap:anywhere}
 @media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder{min-height:30px;padding:3px 6px}}
 .reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{box-sizing:border-box;height:36px;min-height:0;font-family:inherit;font-size:.84em;line-height:1.2}
@@ -1867,12 +1883,13 @@ def reader_contents_markup(db):
 
 def reader_notes_browser_ui(book):
     """Browse personal notes stored by the reader on this device."""
-    menu='''<div class="reader-menu"><button type="button" class="reader-menu-toggle" aria-label="More options" aria-haspopup="true" aria-expanded="false">⋮</button><div class="reader-menu-options" hidden><button type="button" data-notes-scope="book">Notes - This Book</button><button type="button" data-notes-scope="all">Notes - All</button><button type="button" id="reader-about-open">About Common Texts</button></div></div>'''
+    menu='''<div class="reader-menu"><button type="button" class="reader-menu-toggle" aria-label="More options" aria-haspopup="true" aria-expanded="false">⋮</button><div class="reader-menu-options" hidden><button type="button" data-notes-scope="book">Notes - This Book</button><button type="button" data-notes-scope="all">Notes - All</button><button type="button" id="reader-notes-sync">Sync Notes with Google Drive</button><span id="reader-notes-sync-status" aria-live="polite"></span><button type="button" id="reader-about-open">About Common Texts</button></div></div>'''
     dialog='''<dialog id="reader-notes-list-dialog" class="reader-notes-list-dialog" aria-labelledby="reader-notes-list-title"><header class="reader-note-heading"><h2 id="reader-notes-list-title">Notes</h2><button type="button" class="reader-notes-list-close">Close</button></header><div class="reader-notes-list"></div></dialog>'''
     dialog+='''<dialog id="reader-about" class="reader-notes-list-dialog"><header class="reader-note-heading"><h2>Common Texts</h2><button type="button" id="reader-about-close">Close</button></header><p>© 2026 Jonathan Rodriguez, Son of God. Reader and project material.</p><p>Original sources include the Open Scriptures Hebrew Bible, SBL Greek New Testament, Robinson–Pierpont Greek New Testament, Perseus Digital Library, Wikisource, Project Gutenberg, and the U.S. National Archives. Sources and their editions have their own terms.</p><p>Perseus Greek texts: <a href="https://github.com/PerseusDL/canonical-greekLit">Perseus Digital Library</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>; source texts were segmented for translation. Please offer corrections to Perseus.</p></dialog>'''
     script=r'''(()=>{
  const currentBook=__BOOK__,bookNames=__NAMES__,bookOrder=__ORDER__;
  const menu=document.querySelector('.reader-menu'),toggle=menu.querySelector('.reader-menu-toggle'),options=menu.querySelector('.reader-menu-options');
+ const syncButton=document.getElementById('reader-notes-sync'),syncStatus=document.getElementById('reader-notes-sync-status');
  const dialog=document.getElementById('reader-notes-list-dialog'),title=document.getElementById('reader-notes-list-title'),list=dialog.querySelector('.reader-notes-list');
  function closeMenu(){options.hidden=true;toggle.setAttribute('aria-expanded','false');}
  const about=document.getElementById('reader-about');document.getElementById('reader-about-open').addEventListener('click',()=>{closeMenu();about.showModal();});document.getElementById('reader-about-close').addEventListener('click',()=>about.close());
@@ -1883,7 +1900,7 @@ def reader_notes_browser_ui(book):
  dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
  function openList(scope){
    closeMenu();title.textContent=scope==='book'?'Notes - This Book':'Notes - All';list.replaceChildren();
-   let saved={};try{saved=JSON.parse(localStorage.getItem('scripture-reader-span-notes-v1')||'{}')||{};}catch(_){}
+   let saved=window.CommonTextsNoteStore.read();
    const entries=[];
    for(const [key,text] of Object.entries(saved)){
      const match=/^([^|]+)\|(\d+):(\d+)-(\d+):(\d+)$/.exec(key);
@@ -1906,6 +1923,12 @@ def reader_notes_browser_ui(book):
    dialog.showModal();
  }
  options.querySelectorAll('[data-notes-scope]').forEach(button=>button.addEventListener('click',()=>openList(button.dataset.notesScope)));
+ syncButton.addEventListener('click',async()=>{
+   syncButton.disabled=true;syncButton.textContent='Syncing notes…';syncStatus.textContent='';
+   const ok=await window.CommonTextsNoteStore.sync();
+   syncButton.disabled=false;syncButton.textContent='Sync Notes with Google Drive';
+ });
+ window.addEventListener('common-texts-sync-status',event=>{syncStatus.textContent=event.detail.message;});
 })();'''.replace('__BOOK__',json.dumps(book)).replace('__NAMES__',json.dumps(BOOK_FULL_NAMES,ensure_ascii=False)).replace('__ORDER__',json.dumps(BOOKS))
     return menu,dialog,script
 
@@ -1927,8 +1950,7 @@ def reader_note_ui(book,chapter):
  const boldButton=document.getElementById('reader-note-bold'),italicButton=document.getElementById('reader-note-italic');
  const reading=document.querySelector('[aria-label="Chapter text"]'),notePane=document.querySelector('.reader-notes');
  let editingKey=null;
- function readNotes(){try{const value=JSON.parse(localStorage.getItem(storageKey)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}catch(_){return {};}}
- function writeNotes(notes){try{localStorage.setItem(storageKey,JSON.stringify(notes));return true;}catch(_){return false;}}
+ function readNotes(){return window.CommonTextsNoteStore.read();}
  function spanKey(row){const start=row.dataset.noteVerse||row.dataset.verse,end=row.dataset.noteEndVerse||row.dataset.endVerse||start;return `${book}|${start}-${end}`;}
  function spanLabel(row){const first=row.dataset.verse,last=row.dataset.endVerse||first;return first===last?first:`${first}–${last}`;}
  function showDialog(){if(!dialog.open)dialog.showModal();}
@@ -2101,18 +2123,27 @@ def reader_note_ui(book,chapter):
  saveButton.addEventListener('click',()=>{
    input.setCustomValidity('');
    const body=input.value.trim();if(!body){input.focus();return;}
-   const notes=readNotes();notes[editingKey]=body;
-   if(!writeNotes(notes)){input.setCustomValidity('Could not save this note in local browser storage.');input.reportValidity();return;}
+   try{window.CommonTextsNoteStore.write(editingKey,body);}catch(_){input.setCustomValidity('Could not save this note in local browser storage.');input.reportValidity();return;}
    dialog.close();renderNotes();
  });
  deleteButton.addEventListener('click',()=>{
-   if(!editingKey)return;const notes=readNotes();delete notes[editingKey];
-   if(!writeNotes(notes)){input.setCustomValidity('Could not update local browser storage.');input.reportValidity();return;}
+   if(!editingKey)return;
+   try{window.CommonTextsNoteStore.write(editingKey,'',true);}catch(_){input.setCustomValidity('Could not update local browser storage.');input.reportValidity();return;}
    dialog.close();renderNotes();
  });
+ window.addEventListener('common-texts-notes-changed',renderNotes);
  renderNotes();
 })();'''.replace('__BOOK__',json.dumps(book))
     return markup,script
+
+def reader_notes_sync_script():
+    source=Path(__file__).with_name('reader_notes_sync.js').read_text(encoding='utf-8')
+    client_id=os.environ.get('COMMON_TEXTS_GOOGLE_CLIENT_ID','')
+    if not client_id:
+        config=Path(__file__).resolve().parent/'scripture_app_data'/'google_drive_oauth.json'
+        try:client_id=json.loads(config.read_text(encoding='utf-8')).get('web_client_id','')
+        except (OSError,ValueError,AttributeError):pass
+    return 'window.COMMON_TEXTS_GOOGLE_CLIENT_ID='+json.dumps(client_id)+';'+source
 
 def next_unfinished_unit(db,book):
     return db.execute('''SELECT u.unit,u.start,u.end,u.verses,u.words,u.boundary_type,
@@ -2637,6 +2668,8 @@ def validation_chunk_page(translation_id,fragment=False):
     quote_state=(job_quote_state_before(db,verse(start)) if book=='Job' else [])
     dan_state,dan_state_overrides=(dan_quote_context(start,display_spans) if book=='Dan' else (None,None))
     if dan_state is not None:quote_state=dan_state
+    continued_states=continuing_quote_state_overrides(book,display_spans)
+    if continued_states:dan_state_overrides=continued_states
     was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
     display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
         display_spans,quote_state,job_mode=book=='Job',state_overrides=dan_state_overrides)
@@ -2797,6 +2830,8 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
         apply_quote_boundary_overrides(book,display_spans,literary_note_ends.get(tid))
         dan_state,dan_state_overrides=(dan_quote_context(unit_start,display_spans) if book=='Dan' else (None,None))
         if dan_state is not None:quote_state=dan_state
+        continued_states=continuing_quote_state_overrides(book,display_spans)
+        if continued_states:dan_state_overrides=continued_states
         was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
         display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
             display_spans,quote_state,job_mode=book=='Job',
@@ -2889,6 +2924,7 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     contents_button,contents_dialog=reader_contents_markup(db)
     personal_notes_markup,personal_notes_script=reader_note_ui(book,chapter)
     notes_menu,notes_list_dialog,notes_list_script=reader_notes_browser_ui(book)
+    notes_sync_script=reader_notes_sync_script()
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(book_title)} {chapter} · Common Texts</title><style>
 body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc(24px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));padding:0 18px;height:calc(100vh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100dvh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
@@ -2949,7 +2985,7 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
  if(initialVerse!==null){{const row=verses.find(item=>{{if(!item.dataset.verse)return false;const [c,v]=item.dataset.verse.split(':').map(Number);const [ec,ev]=(item.dataset.endVerse||item.dataset.verse).split(':').map(Number);return (c<{chapter}||(c==={chapter}&&v<=initialVerse))&&(ec>{chapter}||(ec==={chapter}&&ev>=initialVerse));}});if(row)reading.scrollTop+=row.getBoundingClientRect().top-(reading.getBoundingClientRect().top+reading.clientTop);}}
  syncNotes();
 }})();
-</script>{personal_notes_markup}<script>{personal_notes_script}</script><script>{notes_list_script}</script>'''
+</script><script>{notes_sync_script}</script>{personal_notes_markup}<script>{personal_notes_script}</script><script>{notes_list_script}</script>'''
 
 def reader_error_page(book,chapter,reference_value,message):
     """Keep the reader layout intact and show a lookup error in its text pane."""
@@ -2958,6 +2994,7 @@ def reader_error_page(book,chapter,reference_value,message):
     book_title=BOOK_FULL_NAMES.get(book,book)
     contents_button,contents_dialog=reader_contents_markup(db_open())
     notes_menu,notes_list_dialog,notes_list_script=reader_notes_browser_ui(book)
+    notes_sync_script=reader_notes_sync_script()
     return f'''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(book_title)} {chapter} · Common Texts</title><style>
 body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc(24px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));padding:0 18px;height:calc(100vh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100dvh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}}
@@ -2976,7 +3013,7 @@ button{{background:#294737;color:white;cursor:pointer}}.reader-header{{flex:0 0 
 {CLEAR_MODERN_CSS}{CLEAR_MODERN_CONTROLS_CSS}</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><div class="reader-header-actions"><a href="/translation">Translation service</a>{notes_menu}</div></header>
 <form class="nav reader-navigation" method="get" action="/reader"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{safe_reference}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{contents_button}<span class="nav-placeholder" aria-disabled="true">Next →</span></form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="reader-error" role="alert"><p>{safe_message}</p></div></section><aside class="panel reader-notes" aria-label="Notes"></aside></main>{contents_dialog}{notes_list_dialog}
-<script>const d=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>d.showModal());d.querySelector('.contents-close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{{if(e.target===d)d.close()}});</script><script>{notes_list_script}</script>'''
+<script>const d=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>d.showModal());d.querySelector('.contents-close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{{if(e.target===d)d.close()}});</script><script>{notes_sync_script}</script><script>{notes_list_script}</script>'''
 
 class Handler(BaseHTTPRequestHandler):
     @close_request_databases
@@ -3227,6 +3264,8 @@ class Handler(BaseHTTPRequestHandler):
                 apply_quote_boundary_overrides(book,display_spans)
                 dan_state,dan_state_overrides=(dan_quote_context(r[1],display_spans) if book=='Dan' else (None,None))
                 if dan_state is not None:quote_state=dan_state
+                continued_states=continuing_quote_state_overrides(book,display_spans)
+                if continued_states:dan_state_overrides=continued_states
                 was_speaking=bool(quote_state) or bool(display_spans and JOB_SPEAKER_INTRO_RE.match(display_spans[0][2] or ''))
                 display_spans,quote_state=repeat_open_quotes_at_verse_breaks(
                     display_spans,quote_state,job_mode=book=='Job',state_overrides=dan_state_overrides)

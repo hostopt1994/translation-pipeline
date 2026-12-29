@@ -2,6 +2,10 @@ plugins {
     id("com.android.application")
 }
 
+dependencies {
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+}
+
 android {
     namespace = "org.translationpipeline.reader"
     compileSdk = 37

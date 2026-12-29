@@ -123,7 +123,8 @@ def main(argv=None):
         key=(book,int(match.group(2)))
         if key not in page_sources:parser.error(f'{name} is not a registered reader page.')
         chosen.add(key)
-    renderer_hash=json_hash((file_hash(Path(__file__)),file_hash(Path(app.__file__))))
+    renderer_hash=json_hash((file_hash(Path(__file__)),file_hash(Path(app.__file__)),
+                             file_hash(ROOT/'reader_notes_sync.js')))
     catalog_hash=json_hash((catalog,contents_markup))
     next_pages=dict(previous.get('pages',{})) if selective else {}
     rebuilt=0;skipped=0;source_hashes={}

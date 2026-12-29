@@ -1,18 +1,31 @@
 package org.translationpipeline.reader;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Point;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.Scope;
+
+import java.util.Collections;
+
 public final class MainActivity extends Activity {
     private static final String LOCAL_ASSETS = "file:///android_asset/";
+    private static final int GOOGLE_AUTH_REQUEST = 7301;
+    private static final String DRIVE_APP_DATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
     private WebView reader;
+    private String pendingGoogleRequestId;
     private int statusBarInsetPx;
     private int navigationBarBottomInsetPx;
 
@@ -22,6 +35,7 @@ public final class MainActivity extends Activity {
         reader = new WebView(this);
         reader.getSettings().setJavaScriptEnabled(true);
         reader.getSettings().setDomStorageEnabled(true);
+        reader.addJavascriptInterface(new GoogleDriveAuthBridge(), "CommonTextsAndroidGoogleAuth");
         reader.setOverScrollMode(WebView.OVER_SCROLL_IF_CONTENT_SCROLLS);
         reader.setWebViewClient(new WebViewClient() {
             @Override
@@ -49,6 +63,68 @@ public final class MainActivity extends Activity {
         });
         decor.requestApplyInsets();
         reader.loadUrl(LOCAL_ASSETS + "index.html");
+    }
+
+    private final class GoogleDriveAuthBridge {
+        @JavascriptInterface
+        public void requestAccessToken(String requestId) {
+            runOnUiThread(() -> authorizeGoogleDrive(requestId));
+        }
+    }
+
+    private void authorizeGoogleDrive(String requestId) {
+        if (reader == null || requestId == null || requestId.length() > 100) return;
+        AuthorizationRequest request = AuthorizationRequest.builder()
+                .setRequestedScopes(Collections.singletonList(new Scope(DRIVE_APP_DATA_SCOPE)))
+                .build();
+        Identity.getAuthorizationClient(this).authorize(request)
+                .addOnSuccessListener(result -> handleAuthorizationResult(result, requestId))
+                .addOnFailureListener(error -> sendGoogleAuthResult(requestId, null,
+                        "Google Drive authorization failed: " + error.getMessage()));
+    }
+
+    private void handleAuthorizationResult(AuthorizationResult result, String requestId) {
+        if (result.hasResolution()) {
+            pendingGoogleRequestId = requestId;
+            try {
+                startIntentSenderForResult(result.getPendingIntent().getIntentSender(),
+                        GOOGLE_AUTH_REQUEST, null, 0, 0, 0);
+            } catch (Exception error) {
+                pendingGoogleRequestId = null;
+                sendGoogleAuthResult(requestId, null, "Could not open Google Drive authorization.");
+            }
+        } else {
+            sendGoogleAuthResult(requestId, result.getAccessToken(), null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != GOOGLE_AUTH_REQUEST || pendingGoogleRequestId == null) return;
+        String requestId = pendingGoogleRequestId;
+        pendingGoogleRequestId = null;
+        if (resultCode != RESULT_OK || data == null) {
+            sendGoogleAuthResult(requestId, null, "Google Drive authorization was cancelled.");
+            return;
+        }
+        try {
+            AuthorizationResult result = Identity.getAuthorizationClient(this)
+                    .getAuthorizationResultFromIntent(data);
+            sendGoogleAuthResult(requestId, result.getAccessToken(), null);
+        } catch (ApiException error) {
+            sendGoogleAuthResult(requestId, null, "Google Drive authorization failed.");
+        }
+    }
+
+    private void sendGoogleAuthResult(String requestId, String accessToken, String error) {
+        if (reader == null) return;
+        String token = accessToken == null ? "null" : org.json.JSONObject.quote(accessToken);
+        String message = error == null ? "null" : org.json.JSONObject.quote(error);
+        String id = org.json.JSONObject.quote(requestId);
+        reader.post(() -> reader.evaluateJavascript(
+                "if(window.__commonTextsGoogleAuthCallback){window.__commonTextsGoogleAuthCallback(" +
+                        id + "," + token + "," + message + ");}", null));
     }
 
     private void applyReaderTopInset() {
