@@ -5,3 +5,7 @@ __pycache__/
 scripture_app_data/
 reader_site/.export-manifest.json
 .venv/
+/translations.sqlite
+/translations.sqlite-journal
+/translations.sqlite-wal
+/translations.sqlite-shm
