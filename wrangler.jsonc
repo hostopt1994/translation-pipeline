@@ -1,0 +1,7 @@
+{
+  "name": "common-texts-reader",
+  "compatibility_date": "2026-12-30",
+  "assets": {
+    "directory": "./reader_site"
+  }
+}
