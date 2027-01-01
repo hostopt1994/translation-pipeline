@@ -1,0 +1,530 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>David Hume - Of the First Principles of Government 1 · Common Texts</title><style>
+body{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc(24px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));padding:0 18px;height:calc(100vh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100dvh - 48px - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));display:flex;flex-direction:column;overflow:hidden;background:#f7f6f0;color:#242820}
+h1,h2,h3{color:#294737}.bar,.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+form,.panel{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}select,button{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}
+button{background:#294737;color:white}.reader-header{flex:0 0 auto;gap:8px}.reader-header h1{font-size:2em;line-height:1.15;margin:0}.reader-header>a{font-size:.86em;white-space:nowrap}
+.reader-navigation{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}
+.reader-navigation a,.reader-navigation .nav-placeholder{font-size:.84em;white-space:nowrap;text-decoration:none}.reader-navigation .nav-placeholder{opacity:.38;cursor:default}
+.reader-reference-entry{display:flex;align-items:center;gap:4px;min-width:0;width:100%}
+.reader-navigation input{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}.reader-navigation button{flex:0 0 auto;padding:5px 9px;font-size:.84em}
+.reader-navigation .contents-button{background:#fff;color:#294737}.contents-dialog{position:fixed;inset-block:calc(var(--reader-top-gap,env(safe-area-inset-top,0px)) + 12px) calc(var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) + 12px);inset-inline:0;margin:auto;width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - var(--reader-top-gap,env(safe-area-inset-top,0px)) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 24px);box-sizing:border-box;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}
+.contents-dialog::backdrop{background:#17231dcc}.contents-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.contents-heading h2{margin:0;color:#294737}
+.contents-heading .contents-close{background:#f7f6f0;color:#294737}.contents-groups{columns:2;column-gap:24px;margin-top:12px}.contents-groups section{display:inline-block;width:100%;break-inside:avoid;margin-bottom:12px}
+.contents-groups h3{font-size:1em;margin:.3em 0}.contents-groups ul{list-style:none;margin:0;padding:0;columns:2;column-gap:12px}.contents-groups li{break-inside:avoid;margin-bottom:3px}
+.contents-groups a{color:#294737;text-decoration:none}.contents-groups a:hover{text-decoration:underline}
+.reader-grid{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}
+.panel{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}.unit-heading{margin:0 0 .35em}.unit-heading p{margin:0}.unit-heading strong{font-style:italic;font-weight:400}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{font-weight:400}.footnote-ref,.footnote-ref a{font-style:normal;font-weight:400;white-space:nowrap}.verse-row{scroll-margin-top:8px}.verse-row p{display:inline;margin:0}.verse-row p+p{display:block;margin-top:.35em}.verse-ref{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em;cursor:pointer;border-radius:2px}.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{background:#e7eee6;outline:2px solid #91a988;outline-offset:2px}
+@media (min-width:768px) and (pointer:fine){.panel[aria-label="Chapter text"]{font-size:16px}}
+.psalm-stanza{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}.psalm-stanza span[lang="he"]{font-size:1.3em;font-weight:700}
+.reader-notes{scroll-behavior:smooth}.footnote{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}.footnote:last-child{border-bottom:0;padding-bottom:0}.footnote p{margin:.2em 0}.footnote:last-child p:last-child{margin-bottom:0}.footnote:target{background:#f2f5ef}
+.verse-row,.unit-heading,.footnote{user-select:text;-webkit-user-select:text}
+.reader-note-mark{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:#125f5b;font-size:.78em;font-weight:600;line-height:0;cursor:pointer}
+.reader-note-dialog{position:fixed;inset: max(18px,env(safe-area-inset-top,0px)) 0 auto;margin:0 auto;width:min(560px,calc(100vw - 32px));max-height:48dvh;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:16px;background:#fff;color:#242820;box-shadow:0 18px 60px #0005}
+.reader-note-dialog::backdrop{background:#17231d88}.reader-note-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.reader-note-heading h2{font-size:1.15em;margin:0;color:#294737}.reader-note-close{background:#f7f6f0;color:#294737;padding:5px 9px}
+.reader-note-dialog textarea{display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:25dvh;margin:12px 0;resize:vertical;font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#242820}
+.reader-note-display{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}.reader-note-actions{display:flex;gap:8px;flex-wrap:wrap}.reader-note-actions button{padding:6px 10px;font-size:.86em}.reader-note-actions #reader-note-delete{background:#7b3d36}
+@media (orientation:portrait){body{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}.reader-navigation{gap:5px}.reader-navigation a,.reader-navigation .nav-placeholder{font-size:.74em}.reader-navigation input{font-size:.78em;padding:5px}.reader-navigation button{font-size:.78em;padding:5px 7px}.contents-groups{columns:1}.reader-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}
+
+:root{color-scheme:light;--reader-page:#ecefee;--reader-surface:#fff;--reader-surface-soft:#f7faf9;--reader-ink:#202724;--reader-muted:#52615d;--reader-accent:#167b76;--reader-accent-strong:#125f5b;--reader-accent-soft:#edf1ef;--reader-border:#dbe3e0;--reader-focus:#51a69f}
+body{background:var(--reader-page);color:var(--reader-ink)}
+h1,h2,h3{color:var(--reader-accent-strong)}
+form,.panel{background:var(--reader-surface);border-color:var(--reader-border);border-radius:16px;box-shadow:0 2px 10px #1d39320a}
+.reader-navigation{box-shadow:none}
+button{background:var(--reader-accent);border-color:var(--reader-accent);color:#fff;border-radius:9px;cursor:pointer}
+button:hover{background:var(--reader-accent-strong);border-color:var(--reader-accent-strong)}
+.reader-navigation a,.reader-navigation .nav-placeholder{color:var(--reader-muted)}
+.reader-navigation input{border-color:var(--reader-border);border-radius:9px;color:var(--reader-ink)}
+.reader-navigation input:focus-visible{outline:2px solid var(--reader-focus);outline-offset:1px}
+.reader-navigation .contents-button{background:var(--reader-surface);color:var(--reader-accent-strong);border-color:var(--reader-border)}
+.contents-dialog,.reader-note-dialog{background:var(--reader-surface);border-color:var(--reader-border);color:var(--reader-ink)}
+.contents-heading .contents-close,.reader-note-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong);border-color:var(--reader-border)}
+.contents-groups a{color:var(--reader-accent-strong)}
+.reader-grid{gap:16px}
+.panel[aria-label="Chapter text"]{padding:20px 22px}
+.reader-notes{background:var(--reader-surface-soft)}
+.verse-row{font-family:system-ui,sans-serif;font-size:1.08em;line-height:1.72;color:var(--reader-ink)}
+.translation-list{margin:.4em 0 .55em;padding-left:1.6em}.translation-list li{padding-left:.15em;margin:.12em 0}
+.verse-ref,.footnote-ref,.footnote-ref a{color:var(--reader-accent-strong)}
+.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{background:var(--reader-accent-soft);outline-color:var(--reader-focus)}
+.psalm-stanza{border-color:var(--reader-border);background:var(--reader-surface-soft);color:var(--reader-accent-strong)}
+.footnote{border-color:var(--reader-border);color:var(--reader-ink)}
+.footnote:target{background:var(--reader-accent-soft)}
+.reader-note-mark{background:transparent;color:var(--reader-accent-strong);border-radius:0;font-weight:600}
+.reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
+.reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-translation-notes-content a{display:inline-block;max-width:100%;overflow-x:auto;white-space:nowrap;vertical-align:bottom}
+.reader-personal-note-reference{color:var(--reader-muted);font-size:.82em;font-weight:600;white-space:nowrap}
+.reader-note-dialog textarea{border-color:var(--reader-border);border-radius:10px;color:var(--reader-ink)}
+@media (orientation:portrait){.reader-grid{gap:10px}.panel[aria-label="Chapter text"]{padding:15px 14px}}
+
+/* Clear Modern controls and quiet footnote markers */
+.reader-navigation>a,.reader-navigation>.nav-placeholder{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:4px 10px;border:1px solid var(--reader-border);border-radius:9px;background:var(--reader-surface);color:var(--reader-accent-strong);font-weight:600;text-decoration:none;box-shadow:0 1px 3px #1d39320a}
+.reader-navigation>a:hover,.reader-navigation>a:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
+.reader-navigation>.nav-placeholder{opacity:.48;box-shadow:none}
+.footnote-ref{line-height:0}
+.footnote-ref a{display:inline;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;text-align:start;text-decoration:none;white-space:nowrap}
+.footnote-ref a:hover,.footnote a[id^="reader-note-ref-"]:hover{background:transparent;color:var(--reader-accent-strong);text-decoration:underline;text-decoration-thickness:1px}
+.footnote-ref a:focus-visible,.footnote a[id^="reader-note-ref-"]:focus-visible{background:transparent;color:var(--reader-accent-strong);outline:2px solid var(--reader-focus);outline-offset:2px;border-radius:2px}
+.footnote a[id^="reader-note-ref-"]{display:inline;margin-right:.35em;padding:0;border-radius:0;background:transparent;color:var(--reader-accent-strong);font-size:.86em;font-weight:600;text-align:start;text-decoration:none;vertical-align:baseline}
+.reader-note-mark{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:var(--reader-accent-strong);font-size:.78em;font-weight:600;line-height:0;cursor:pointer}
+.reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
+.reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-personal-footnote strong em,.reader-personal-footnote em strong{font-style:italic}
+.reader-personal-note-icon{color:var(--reader-accent);font-size:.9em;margin-right:.4em;text-decoration:none}
+.reader-personal-note-icon:hover{text-decoration:underline}
+.reader-note-format-tools{display:flex;gap:6px;margin:10px 0 2px}
+.reader-note-format-tools button{min-width:38px;min-height:34px;padding:4px 9px;background:var(--reader-surface-soft);border-color:var(--reader-border);color:var(--reader-accent-strong)}
+.reader-note-format-tools button:hover,.reader-note-format-tools button:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);outline:0}
+.reader-note-format-tools button[aria-pressed="true"]{background:var(--reader-accent-soft);border-color:var(--reader-accent);box-shadow:inset 0 0 0 1px var(--reader-accent);color:var(--reader-accent-strong)}
+.reader-header-actions{display:flex;align-items:center;gap:10px}.reader-header-actions>a{font-size:.86em;white-space:nowrap}.reader-menu{position:relative}.reader-menu-toggle{background:transparent;color:var(--reader-ink);border:0;font-size:1.5em;line-height:1;padding:3px 10px}.reader-menu-toggle:hover{background:var(--reader-accent-soft);color:var(--reader-accent-strong)}
+.reader-menu-options{position:absolute;right:0;top:100%;z-index:10;min-width:170px;padding:5px;background:var(--reader-surface);border:1px solid var(--reader-border);border-radius:10px;box-shadow:0 6px 20px #0002}.reader-menu-options[hidden]{display:none}.reader-menu-options button{display:block;width:100%;border:0;background:transparent;color:var(--reader-ink);text-align:left;white-space:nowrap;padding:8px}.reader-menu-options button:hover{background:var(--reader-accent-soft)}.reader-menu-options #reader-notes-sync-status{display:block;padding:2px 8px;max-width:270px;font-size:.78em;line-height:1.35;overflow-wrap:anywhere;color:var(--reader-muted)}
+.reader-notes-list-dialog{width:min(600px,calc(100vw - 32px));max-height:75dvh;overflow:auto;box-sizing:border-box;border:1px solid var(--reader-border);border-radius:14px;padding:16px;background:var(--reader-surface);color:var(--reader-ink);box-shadow:0 18px 60px #0005}.reader-notes-list-dialog::backdrop{background:#17231d88}.reader-notes-list-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong)}.reader-notes-list-close:hover,.reader-notes-list-close:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);color:var(--reader-accent-strong);outline:0}.reader-notes-list-instructions{margin:.45em 0 0;color:var(--reader-muted);font-size:.85em}.reader-notes-list{margin-top:10px}.reader-notes-list-entry{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 4px;text-align:left;background:transparent;color:var(--reader-ink);border:0;border-bottom:1px solid var(--reader-border);border-radius:0}.reader-notes-list-entry:hover{background:var(--reader-accent-soft)}.reader-notes-list-entry strong{color:var(--reader-accent-strong)}.reader-notes-list-entry span{white-space:pre-wrap;overflow-wrap:anywhere}
+@media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder{min-height:30px;padding:3px 6px}}
+.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{box-sizing:border-box;height:36px;min-height:0;font-family:inherit;font-size:.84em;line-height:1.2}
+.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button{font-weight:600}
+@media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{height:32px;font-size:.74em}}
+</style><header class="bar reader-header"><h1>David Hume - Of the First Principles of Government 1</h1><div class="reader-header-actions"><div class="reader-menu"><button type="button" class="reader-menu-toggle" aria-label="More options" aria-haspopup="true" aria-expanded="false">⋮</button><div class="reader-menu-options" hidden><button type="button" id="reader-contents-open">Contents</button><button type="button" data-notes-scope="book">Notes - This Book</button><button type="button" data-notes-scope="all">Notes - All</button><button type="button" id="reader-notes-sync">Sync Notes with Google Drive</button><span id="reader-notes-sync-status" aria-live="polite"></span><button type="button" id="reader-translation-notes-open">Translation Notes</button><button type="button" id="reader-about-open">About Common Texts</button></div></div></div></header>
+<form class="nav reader-navigation" method="get" action="#"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="Hume Government 1" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div><span class="nav-placeholder" aria-disabled="true">Next →</span></form>
+<main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="verse-row" data-verse="1:1" data-end-verse="1:1" data-note-verse="1:1" data-note-end-verse="1:1"><p><sup class="verse-ref">1</sup> To anyone who thinks carefully about human affairs, nothing is more surprising than how easily the many are governed by the few, and how readily people submit, putting aside their own views and desires in favor of those of their rulers. When we ask how this remarkable situation comes about, we find that, because force is always on the side of the governed, rulers have nothing to support them except opinion. Government is therefore founded on opinion alone. This principle applies to the most absolute and military governments as well as to the freest and most popular. The Sultan of Egypt or the Roman emperor might drive his defenseless subjects like animals, against their beliefs and wishes; but he must at least have led his Mamluks&#8288;<sup class="footnote-ref"><a href="#reader-note-9677-1" id="reader-note-ref-9677-1-1">1</a></sup> or Praetorian guards as human beings, by appealing to their opinions.</p></div><div class="verse-row" data-verse="1:2" data-end-verse="1:2" data-note-verse="1:2" data-note-end-verse="1:2"><p><sup class="verse-ref">2</sup> Opinion is of two kinds: opinion about interest&#8288;<sup class="footnote-ref"><a href="#reader-note-9677-2" id="reader-note-ref-9677-2-1">2</a></sup> and opinion about right. By opinion about interest, I mean chiefly an awareness of the public benefit gained from government, together with the belief that the particular government in place is as beneficial as any other that could readily be established. When this opinion is widespread among the people of a state, or among those who control its armed force, it gives any government considerable security.</p></div><div class="verse-row" data-verse="1:3" data-end-verse="1:3" data-note-verse="1:3" data-note-end-verse="1:3"><p><sup class="verse-ref">3</sup> Right&#8288;<sup class="footnote-ref"><a href="#reader-note-9678-1" id="reader-note-ref-9678-1-2">3</a></sup> is of two kinds: the right to hold power and the right to own property. We can easily see how strongly belief in the first kind influences people by observing how attached every nation is to its long-established government, and even to names that have acquired authority through long use. Long use always gives rise to a belief in rightful authority. And whatever unfavorable opinions we may have of humanity, people are always found willing to spend lives and money freely in defense of public justice. We may call this passion enthusiasm, or give it whatever name we like; but a political thinker who ignored its influence on human affairs would show very limited understanding.</p><p>Indeed, at first sight, there may be no greater apparent contradiction in the human mind than this one. When people act as members of a faction,&#8288;<sup class="footnote-ref"><a href="#reader-note-9678-2" id="reader-note-ref-9678-2-2">4</a></sup> they are inclined to disregard every obligation of honor and morality, without shame or remorse, in order to serve their party. Yet when a faction is formed around a claim of right or a principle, there is no situation in which people show greater stubbornness or a more determined sense of justice and fairness. The same human tendency to form social bonds causes both of these seemingly contradictory behaviors.</p></div><div class="verse-row" data-verse="1:4" data-end-verse="1:4" data-note-verse="1:4" data-note-end-verse="1:4"><p><sup class="verse-ref">4</sup> It is well understood that belief in the right to own property is extremely important in every matter of government. A well-known author&#8288;<sup class="footnote-ref"><a href="#reader-note-9678-3" id="reader-note-ref-9678-3-1">5</a></sup> has made property the foundation of all government, and most of our political writers seem inclined to follow him on this point. That takes the argument too far; nevertheless, we must acknowledge that belief in the right to own property has a great influence on government.</p></div><div class="verse-row" data-verse="1:5" data-end-verse="1:5" data-note-verse="1:5" data-note-end-verse="1:5"><p><sup class="verse-ref">5</sup> All governments, and all authority exercised by the few over the many, are therefore founded on three beliefs: belief in the public interest, belief in a right to power, and belief in a right to property. Other forces, such as self-interest, fear, and affection, strengthen these beliefs and determine, limit, or change how they operate. But these forces cannot have an influence on their own: they depend on the beliefs I have mentioned already having an influence. They should therefore be regarded as secondary principles of government, not its original foundations.</p></div><div class="verse-row" data-verse="1:6" data-end-verse="1:6" data-note-verse="1:6" data-note-end-verse="1:6"><p><sup class="verse-ref">6</sup> First, by self-interest I mean the expectation of particular rewards, as distinct from the general protection we receive from government. Clearly, for this expectation to arise, the authority of the official in power&#8288;<sup class="footnote-ref"><a href="#reader-note-9679-1" id="reader-note-ref-9679-1-3">6</a></sup> must already be established, or at least expected to be established. The prospect of reward may increase that authority over particular people, but it can never create it in the eyes of the public. People naturally look for the greatest favors from their friends and acquaintances. So the hopes of any considerable number of people in a state would never be focused on one particular group if its members had no other claim to public office and no independent influence over what people believe.</p><p>The same observation applies to fear and affection. No one would have reason to fear a tyrant’s rage if the tyrant had authority over others only because they feared him. As one person, he can accomplish little by physical force alone; any further power he possesses must rest either on what we believe or on what we assume others believe.</p><p>Similarly, affection for a ruler’s wisdom and virtue can extend very far and have great influence. But the ruler must already be regarded as holding a public position; otherwise, the public’s esteem will be of no use to him, and his virtue will have no influence beyond a narrow circle.</p></div><div class="verse-row" data-verse="1:7" data-end-verse="1:7" data-note-verse="1:7" data-note-end-verse="1:7"><p><sup class="verse-ref">7</sup> A government may last for many generations even when the distribution of political power does not match the distribution of property. This happens chiefly when a social group has acquired a large share of the property but, under the government’s original constitution,&#8288;<sup class="footnote-ref"><a href="#reader-note-9680-1" id="reader-note-ref-9680-1-4">7</a></sup> has no share in political power. On what grounds could any member of that group claim authority in public affairs? People are generally strongly attached to their long-established government, so the public could not be expected to support such attempts to seize power.</p><p>But when the original constitution gives even a small share of power to a group that owns a large share of the property, its members can easily extend their authority gradually until the distribution of power matches the distribution of property. This is what has happened with the House of Commons&#8288;<sup class="footnote-ref"><a href="#reader-note-9680-2" id="reader-note-ref-9680-2-3">8</a></sup> in England.</p></div><div class="verse-row" data-verse="1:8" data-end-verse="1:8" data-note-verse="1:8" data-note-end-verse="1:8"><p><sup class="verse-ref">8</sup> Most writers who have discussed the British government have assumed that, because the House of Commons represents all the common people of Great Britain, its weight in the balance of power matches the property and power of everyone it represents. But this principle should not be accepted as absolutely true. People tend to support the House of Commons more than any other part of the constitution, because they choose its members as their representatives and as the public guardians of their liberty. Yet there have been instances when the people did not follow the House, even when it opposed the Crown. A notable example is the Tory House of Commons during the reign of King William.&#8288;<sup class="footnote-ref"><a href="#reader-note-9681-1" id="reader-note-ref-9681-1-5">9</a></sup></p><p>The situation would be entirely different if members of the House were obliged to follow instructions from the people who elected them, as Dutch deputies were.&#8288;<sup class="footnote-ref"><a href="#reader-note-9681-2" id="reader-note-ref-9681-2-4">10</a></sup> If the immense power and wealth of all Britain’s common people were brought into the balance, it is hard to imagine that the Crown could either influence the mass of the people or withstand such a preponderance of property on the other side.</p><p>It is true that the Crown has great influence over the people of Britain as a whole when members are elected. But that influence is now exercised only once every seven years.&#8288;<sup class="footnote-ref"><a href="#reader-note-9681-3" id="reader-note-ref-9681-3-2">11</a></sup> If it had to be used to win the people over on every vote, it would soon be exhausted, and no skill, popularity, or revenue could sustain it.</p><p>I therefore believe that a change in this respect would completely alter our government and soon turn it into a pure republic—and perhaps one with no serious disadvantages in its form. For although the people gathered together in a single body, like the Roman tribes, are quite unfit to govern, when dispersed into small groups they are more receptive to reason and order.&#8288;<sup class="footnote-ref"><a href="#reader-note-9681-4" id="reader-note-ref-9681-4-1">12</a></sup> The force of popular movements and shifts in feeling is largely broken, and the public interest can be pursued with some method and consistency.</p><p>But there is no need to reason further about a form of government that is never likely to exist in Britain and that seems not to be the aim of any party among us. Let us value and improve our long-established government as much as possible, without encouraging enthusiasm for such dangerous innovations.</p></div></section>
+<aside class="panel reader-notes" aria-label="Notes"><div class="footnote" data-verse="1:1" id="reader-note-9677-1"><p><a href="#reader-note-ref-9677-1-1" id="reader-note-ref-9677-1">1.</a> The <strong>Mamluks</strong> were military personnel who served Egypt’s rulers; the <strong>Praetorian guards</strong> were troops who guarded Roman emperors. Hume’s point is that even a ruler who coerces his subjects depends on the support of those who enforce his power.</p></div><div class="footnote" data-verse="1:2" id="reader-note-9677-2"><p><a href="#reader-note-ref-9677-2-1" id="reader-note-ref-9677-2">2.</a> <strong>Interest</strong> here concerns perceived benefit or advantage. <strong>Right</strong> concerns what people believe gives a government a legitimate claim to rule; Hume develops that distinction later in the essay.</p></div><div class="footnote" data-verse="1:3" id="reader-note-9678-1"><p><a href="#reader-note-ref-9678-1-1" id="reader-note-ref-9678-1">3.</a> <strong>Right:</strong> Hume distinguishes a claim to hold governing power from a claim to own property. His discussion concerns people’s <em>belief</em> that such rights exist.</p></div><div class="footnote" data-verse="1:3" id="reader-note-9678-2"><p><a href="#reader-note-ref-9678-2-1" id="reader-note-ref-9678-2">4.</a> <strong>Faction:</strong> A group united in pursuit of a shared political cause or interest, often in conflict with other groups.</p></div><div class="footnote" data-verse="1:4" id="reader-note-9678-3"><p><a href="#reader-note-ref-9678-3-1" id="reader-note-ref-9678-3">5.</a> <strong>“A well-known author”:</strong> Hume does not name the author in the supplied passage.</p></div><div class="footnote" data-verse="1:6" id="reader-note-9679-1"><p><a href="#reader-note-ref-9679-1-1" id="reader-note-ref-9679-1">6.</a> “Official in power” and “public office” “Official in power” and “public office” render Hume’s references to a <em>magistrate</em> and <em>magistracy</em>: a person exercising governing authority and the office or authority they hold.</p></div><div class="footnote" data-verse="1:7" id="reader-note-9680-1"><p><a href="#reader-note-ref-9680-1-1" id="reader-note-ref-9680-1">7.</a> <strong>Constitution</strong> here means the established structure and rules of government, not necessarily a single written document.</p></div><div class="footnote" data-verse="1:7" id="reader-note-9680-2"><p><a href="#reader-note-ref-9680-2-1" id="reader-note-ref-9680-2">8.</a> <strong>House of Commons</strong> is the elected lower house of Parliament. Hume refers to its historical growth in political authority.</p></div><div class="footnote" data-verse="1:8" id="reader-note-9681-1"><p><a href="#reader-note-ref-9681-1-1" id="reader-note-ref-9681-1">9.</a> <strong>Tory House of Commons:</strong> A House in which Tories, members of a major British political grouping, were influential. King William is William III, who reigned from 1689 to 1702.</p></div><div class="footnote" data-verse="1:8" id="reader-note-9681-2"><p><a href="#reader-note-ref-9681-2-1" id="reader-note-ref-9681-2">10.</a> <strong>Dutch deputies:</strong> Representatives in the Dutch Republic who could be bound by instructions from the bodies that sent them. Hume contrasts that arrangement with members of the British House of Commons acting without binding instructions from their electors.</p></div><div class="footnote" data-verse="1:8" id="reader-note-9681-3"><p><a href="#reader-note-ref-9681-3-1" id="reader-note-ref-9681-3">11.</a> <strong>Once every seven years:</strong> A reference to the maximum parliamentary term established by the Septennial Act of 1716; elections could occur sooner.</p></div><div class="footnote" data-verse="1:8" id="reader-note-9681-4"><p><a href="#reader-note-ref-9681-4-1" id="reader-note-ref-9681-4">12.</a> <strong>Roman tribes:</strong> Groups of Roman citizens used for voting in popular assemblies. Hume’s contrast is between people acting as a large gathered body and people acting in smaller, dispersed groups.</p></div></aside></main><dialog id="reader-contents-dialog" class="contents-dialog" aria-labelledby="reader-contents-title">
+<header class="contents-heading"><h2 id="reader-contents-title">Contents</h2><button type="button" class="contents-close" aria-label="Close contents">Close</button></header>
+<div class="contents-groups"><section><h3>Torah</h3><ul><li><a href="../Gen/1.html">Genesis</a></li><li><a href="../Exod/1.html">Exodus</a></li><li><a href="../Lev/1.html">Leviticus</a></li><li><a href="../Num/1.html">Numbers</a></li><li><a href="../Deut/1.html">Deuteronomy</a></li></ul></section><section><h3>Writings</h3><ul><li><a href="../Ps/1.html">Psalms</a></li><li><a href="../Prov/1.html">Proverbs</a></li><li><a href="../Job/1.html">Job</a></li><li><a href="../Song/1.html">Song of Solomon</a></li><li><a href="../Ruth/1.html">Ruth</a></li><li><a href="../Lam/1.html">Lamentations</a></li><li><a href="../Eccl/1.html">Ecclesiastes</a></li><li><a href="../Esth/1.html">Esther</a></li><li><a href="../Dan/1.html">Daniel</a></li><li><a href="../Ezra/1.html">Ezra</a></li><li><a href="../Neh/1.html">Nehemiah</a></li><li><a href="../1Chr/1.html">1 Chronicles</a></li><li><a href="../2Chr/1.html">2 Chronicles</a></li></ul></section><section><h3>Prophets</h3><ul><li><a href="../Josh/1.html">Joshua</a></li><li><a href="../Judg/1.html">Judges</a></li><li><a href="../1Sam/1.html">1 Samuel</a></li><li><a href="../2Sam/1.html">2 Samuel</a></li><li><a href="../1Kgs/1.html">1 Kings</a></li><li><a href="../2Kgs/1.html">2 Kings</a></li><li><a href="../Isa/1.html">Isaiah</a></li><li><a href="../Jer/1.html">Jeremiah</a></li><li><a href="../Ezek/1.html">Ezekiel</a></li><li><a href="../Hos/1.html">Hosea</a></li><li><a href="../Joel/1.html">Joel</a></li><li><a href="../Amos/1.html">Amos</a></li><li><a href="../Obad/1.html">Obadiah</a></li><li><a href="../Jonah/1.html">Jonah</a></li><li><a href="../Mic/1.html">Micah</a></li><li><a href="../Nah/1.html">Nahum</a></li><li><a href="../Hab/1.html">Habakkuk</a></li><li><a href="../Zeph/1.html">Zephaniah</a></li><li><a href="../Hag/1.html">Haggai</a></li><li><a href="../Zech/1.html">Zechariah</a></li><li><a href="../Mal/1.html">Malachi</a></li></ul></section><section><h3>New Testament Documents and Letters</h3><ul><li><a href="../Matt/1.html">Matthew</a></li><li><a href="../Mark/1.html">Mark</a></li><li><a href="../Luke/1.html">Luke</a></li><li><a href="../John/1.html">John</a></li><li><a href="../Acts/1.html">Acts</a></li><li><a href="../Rom/1.html">Romans</a></li><li><a href="../1Cor/1.html">1 Corinthians</a></li><li><a href="../2Cor/1.html">2 Corinthians</a></li><li><a href="../Gal/1.html">Galatians</a></li><li><a href="../Eph/1.html">Ephesians</a></li><li><a href="../Phil/1.html">Philippians</a></li><li><a href="../Col/1.html">Colossians</a></li><li><a href="../1Thess/1.html">1 Thessalonians</a></li><li><a href="../2Thess/1.html">2 Thessalonians</a></li><li><a href="../1Tim/1.html">1 Timothy</a></li><li><a href="../2Tim/1.html">2 Timothy</a></li><li><a href="../Titus/1.html">Titus</a></li><li><a href="../Phlm/1.html">Philemon</a></li><li><a href="../Heb/1.html">Hebrews</a></li><li><a href="../Jas/1.html">James</a></li><li><a href="../1Pet/1.html">1 Peter</a></li><li><a href="../2Pet/1.html">2 Peter</a></li><li><a href="../1John/1.html">1 John</a></li><li><a href="../2John/1.html">2 John</a></li><li><a href="../3John/1.html">3 John</a></li><li><a href="../Jude/1.html">Jude</a></li><li><a href="../Rev/1.html">Revelation</a></li></ul></section><section><h3>Arguments</h3><ul><li><a href="../Iliad/1.html">Iliad</a></li><li><a href="../Odyssey/1.html">Odyssey</a></li><li><a href="../1 Locke/1.html">1 Locke - Govern.</a></li><li><a href="../2 Locke/1.html">2 Locke - Govern.</a></li><li><a href="../1 Rousseau/1.html">1 Rousseau</a></li><li><a href="../2 Rousseau/1.html">2 Rousseau</a></li><li><a href="../3 Rousseau/1.html">3 Rousseau</a></li><li><a href="../4 Rousseau/1.html">4 Rousseau</a></li><li><a href="../Hume Contract/1.html">Hume - Contract</a></li><li><a href="1.html">Hume - Govern.</a></li><li><a href="../Hume Parliament/1.html">Hume - Parliam.</a></li></ul></section><section><h3>Charters and Constitutions</h3><ul><li><a href="../AthPol/1.html">Athens Const.</a></li><li><a href="../Declaration/1.html">US Indep.</a></li><li><a href="../US Confederation Articles/1.html">US Confed.</a></li><li><a href="../Preamble/1.html">US Preamble</a></li><li><a href="../Constitution/1.html">US Const.</a></li><li><a href="../Amendments/1.html">US Amend.</a></li><li><a href="../RI Charter/1.html">RI Chart.</a></li><li><a href="../RI Constitution/1.html">RI Const.</a></li></ul></section></div></dialog><dialog id="reader-notes-list-dialog" class="reader-notes-list-dialog" aria-labelledby="reader-notes-list-title"><header class="reader-note-heading"><h2 id="reader-notes-list-title">Notes</h2><button type="button" class="reader-notes-list-close">Close</button></header><p class="reader-notes-list-instructions">(Click on verse/paragraph numbers to add notes.)</p><div class="reader-notes-list"></div></dialog><dialog id="reader-about" class="reader-notes-list-dialog"><header class="reader-note-heading"><h2>Common Texts</h2><button type="button" id="reader-about-close">Close</button></header><p>© 2027 Jonathan Rodriguez, Son of God.</p><p><strong>Project source code:</strong> Licensed under the <a href="https://opensource.org/license/mit/">MIT License</a>. You may use, copy, modify, publish, distribute, sublicense, and sell copies of the code, provided you include the copyright and permission notice with copies or substantial portions. The code is provided without warranty.</p><p><strong>Original translations and built-in explanatory notes:</strong> Licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)</a>. You may share and adapt them, including commercially, if you credit Jonathan Rodriguez, Son of God, link to the license, identify changes, and license adaptations under CC BY-SA 4.0 or a compatible license.</p><p>These grants cover only material Common Texts can license. They do not relicense public-domain works, third-party source editions, third-party code, or other material carrying separate notices; preserve each source’s own attribution and license terms. User-created personal notes are not part of the built-in translation and note license.</p><p>This corpus includes Scripture, Homer’s <em>Iliad</em> and <em>Odyssey</em>, Aristotle’s <em>Constitution of the Athenians</em>, political works by Locke, Rousseau, and Hume, and civic documents from the United States and Rhode Island.</p><p>Source editions include the <a href="https://github.com/openscriptures/morphhb">Open Scriptures Hebrew Bible</a>, <a href="https://sblgnt.com/">SBL Greek New Testament</a>, <a href="https://github.com/byztxt/ByzantineTextform">Robinson–Pierpont Greek New Testament</a>, <a href="https://github.com/PerseusDL/canonical-greekLit">Perseus Digital Library</a>, <a href="https://wikisource.org/">Wikisource</a>, <a href="https://www.gutenberg.org/">Project Gutenberg</a>, and the <a href="https://www.archives.gov/">U.S. National Archives</a>. Perseus Greek texts are CC BY-SA 4.0: credit Perseus and the edition, link to the source repository, and offer corrections to Perseus. Other editions have their own attribution and license requirements.</p></dialog><dialog id="reader-translation-notes" class="reader-notes-list-dialog" aria-labelledby="reader-translation-notes-title"><header class="reader-note-heading"><h2 id="reader-translation-notes-title">Translation Notes</h2><button type="button" id="reader-translation-notes-close" class="reader-notes-list-close">Close</button></header><div class="reader-translation-notes-content"><p>This work is an act of devotion. It freely gives scriptures in common, contemporary language to readers.</p><p>This work makes use of AI to perform the basic function of translation. Without AI, it would have been impossible for an individual to produce the translation you see here. The translation process is fully auditable, having been developed with fully open-source-ecosystem tools and materials. The project is hosted on GitHub, where you can examine the prompts and code used to produce it.</p><p>The conveyance of meaning of the original texts to the contemporary reader is chosen over the preservation of specific traditional, historical, poetic, or legal forms, as without the conveyance of meaning, there is no communication. Translations that emphasize these other things, as well as the original texts themselves, are already accessible elsewhere for those who want them.</p><p>There are specific choices made about how to render divine names in this text. The personal name of God is rendered &quot;Yahweh&quot;. &quot;Yahweh&quot; is the English rendering of the most widely-accepted pronounciation of the tetragrammaton YHWH. The English tradition of rendering YHWH &quot;LORD&quot; is archaic, and furthermore does not communicate the personal sense of the name. <em>Adonai</em> is rendered &quot;Sovereign&quot; and <em>Elyon</em> is rendered &quot;Most High&quot; when referring to the divine. <em>Elohim</em> and <em>Eloah</em> are rendered &quot;God&quot;. Similar translation choices are made for the Greek.</p><p>The spiritual lineage of this product comes out of the Reformation. However, the purpose here - to enable people to read in their common, contemporary, native language - is an officially sanctioned purpose. It ought to be, therefore, acceptable to both Catholics and Protestants.</p><p>Reader site: <a href="https://common-texts-reader.host-opt-1994.workers.dev" rel="noreferrer">https://common-texts-reader.host-opt-1994.workers.dev</a><br>Email: <a href="mailto:host.opt.1994@gmail.com" rel="noreferrer">host.opt.1994@gmail.com</a><br>GitHub: <a href="https://github.com/hostopt1994/translation-pipeline" rel="noreferrer">https://github.com/hostopt1994/translation-pipeline</a></p><p>An Android reader app has also been made. Email if you want to try it, as there is no official Play Store version right now.</p></div></dialog>
+<script>
+(()=>{
+ const reading=document.querySelector('[aria-label="Chapter text"]');
+ const referenceInput=document.querySelector('.reader-reference-entry input');
+ referenceInput.addEventListener('focus',()=>referenceInput.select());
+ const notePane=document.querySelector('.reader-notes');
+ const verses=[...reading.querySelectorAll('.verse-row[data-verse]')];
+ const initialVerse=null;
+ let current=null,frame=0;
+ function syncNotes(){
+   frame=0;if(!verses.length)return;
+   const noteList=[...notePane.querySelectorAll('.footnote[data-verse]')];if(!noteList.length)return;
+   const top=reading.getBoundingClientRect().top+reading.clientTop;
+   const row=verses.find(item=>item.getBoundingClientRect().bottom>top+1)||verses[verses.length-1];
+   const [chapterNo,verseNo]=row.dataset.verse.split(':').map(Number);
+   let target=noteList.find(item=>{const [c,v]=item.dataset.verse.split(':').map(Number);return c===chapterNo&&v>=verseNo;});
+   if(!target){for(const item of noteList){const [c,v]=item.dataset.verse.split(':').map(Number);if(c===chapterNo&&v<=verseNo)target=item;}}
+   if(target&&target!==current){current=target;notePane.scrollTop+=target.getBoundingClientRect().top-(notePane.getBoundingClientRect().top+notePane.clientTop);}
+ }
+ reading.addEventListener('scroll',()=>{if(!frame)frame=requestAnimationFrame(syncNotes);},{passive:true});
+ window.addEventListener('resize',syncNotes,{passive:true});
+ window.addEventListener('reader-notes-updated',()=>{current=null;syncNotes();});
+ if(initialVerse!==null){const row=verses.find(item=>{if(!item.dataset.verse)return false;const [c,v]=item.dataset.verse.split(':').map(Number);const [ec,ev]=(item.dataset.endVerse||item.dataset.verse).split(':').map(Number);return (c<1||(c===1&&v<=initialVerse))&&(ec>1||(ec===1&&ev>=initialVerse));});if(row)reading.scrollTop+=row.getBoundingClientRect().top-(reading.getBoundingClientRect().top+reading.clientTop);}
+ syncNotes();
+})();
+</script><script>window.COMMON_TEXTS_GOOGLE_CLIENT_ID="148169261812-3mldliaka3bjdds1qcr220qprvi1ugpg.apps.googleusercontent.com";/* Local-first personal note storage with optional per-device Google Drive files. */
+(() => {
+  'use strict';
+  const APP = 'common-texts-notes';
+  const LEGACY_KEY = 'scripture-reader-span-notes-v1';
+  const DEVICE_KEY = 'common-texts-note-device-v1';
+  const CLOUD_CACHE_KEY = 'common-texts-note-cloud-cache-v1';
+  const OAUTH_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+  const FILE_PREFIX = 'common-texts-notes-v1-';
+
+  function jsonFromStorage(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; }
+    catch (_) { return fallback; }
+  }
+  function makeId() {
+    if (globalThis.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+    });
+  }
+  function deviceFile() {
+    let value = jsonFromStorage(DEVICE_KEY, null);
+    if (value && value.schema === 1 && typeof value.deviceId === 'string' && value.notes) return value;
+    const deviceId = makeId(), now = new Date().toISOString(), notes = {};
+    const legacy = jsonFromStorage(LEGACY_KEY, {});
+    for (const [key, text] of Object.entries(legacy)) {
+      if (typeof text === 'string' && text.trim()) notes[key] = { text, updatedAt: now, deleted: false };
+    }
+    value = { schema: 1, app: APP, deviceId, deviceName: '', updatedAt: now, notes };
+    localStorage.setItem(DEVICE_KEY, JSON.stringify(value));
+    return value;
+  }
+  function allFiles() {
+    const own = deviceFile();
+    const cache = jsonFromStorage(CLOUD_CACHE_KEY, []);
+    return [ ...(Array.isArray(cache) ? cache : []), own ];
+  }
+  function latestRecord(files) {
+    const merged = {};
+    for (const file of files) {
+      if (!file || file.schema !== 1 || file.app !== APP || !file.notes) continue;
+      for (const [key, candidate] of Object.entries(file.notes)) {
+        if (!candidate || typeof candidate.updatedAt !== 'string') continue;
+        const current = merged[key];
+        if (!current || candidate.updatedAt > current.updatedAt ||
+            (candidate.updatedAt === current.updatedAt && String(file.deviceId) > current.deviceId)) {
+          merged[key] = { text: String(candidate.text || ''), updatedAt: candidate.updatedAt,
+            deleted: Boolean(candidate.deleted), deviceId: String(file.deviceId || '') };
+        }
+      }
+    }
+    return merged;
+  }
+  function mergeDeviceFile(local, remote) {
+    const merged = { ...local, notes: { ...(local.notes || {}) } };
+    if (!remote || remote.schema !== 1 || remote.app !== APP || remote.deviceId !== local.deviceId) return merged;
+    for (const [key, candidate] of Object.entries(remote.notes || {})) {
+      const current = merged.notes[key];
+      if (!current || (typeof candidate?.updatedAt === 'string' && candidate.updatedAt > current.updatedAt)) {
+        merged.notes[key] = candidate;
+      }
+    }
+    return merged;
+  }
+  function read() {
+    const notes = {};
+    for (const [key, value] of Object.entries(latestRecord(allFiles())))
+      if (!value.deleted && value.text.trim()) notes[key] = value.text;
+    return notes;
+  }
+  function write(key, text, deleted = false) {
+    const own = deviceFile(), now = new Date().toISOString();
+    own.notes[key] = { text: deleted ? '' : String(text), updatedAt: now, deleted };
+    own.updatedAt = now;
+    localStorage.setItem(DEVICE_KEY, JSON.stringify(own));
+  }
+  function status(message, ok = true) {
+    window.dispatchEvent(new CustomEvent('common-texts-sync-status', { detail: { message, ok } }));
+  }
+  function getToken() {
+    if (window.CommonTextsAndroidGoogleAuth) return new Promise((resolve, reject) => {
+      const requestId = makeId();
+      window.__commonTextsGoogleAuthCallback = (id, token, message) => {
+        if (id !== requestId) return;
+        delete window.__commonTextsGoogleAuthCallback;
+        token ? resolve(token) : reject(new Error(message || 'Google sign-in was not completed.'));
+      };
+      window.CommonTextsAndroidGoogleAuth.requestAccessToken(requestId);
+    });
+    const clientId = window.COMMON_TEXTS_GOOGLE_CLIENT_ID;
+    if (!clientId) return Promise.reject(new Error('Google Drive sync needs a configured web OAuth client ID.'));
+    return new Promise((resolve, reject) => {
+      function requestToken() {
+        if (!window.google?.accounts?.oauth2) return reject(new Error('Google sign-in could not load. Check your connection and try again.'));
+        const client = google.accounts.oauth2.initTokenClient({
+          client_id: clientId, scope: OAUTH_SCOPE,
+          callback: result => result?.access_token ? resolve(result.access_token) : reject(new Error(result?.error_description || result?.error || 'Google sign-in was not completed.')),
+          error_callback: error => reject(new Error(error?.message || 'Google sign-in was not completed.'))
+        });
+        client.requestAccessToken({ prompt: '' });
+      }
+      if (window.google?.accounts?.oauth2) requestToken();
+      else {
+        const script = document.createElement('script');
+        script.src = 'https://accounts.google.com/gsi/client';
+        script.async = true; script.defer = true;
+        script.onload = requestToken;
+        script.onerror = () => reject(new Error('Google sign-in could not load. Check your connection and try again.'));
+        document.head.append(script);
+      }
+    });
+  }
+  async function driveRequest(url, token, options = {}) {
+    const response = await fetch(url, { ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) } });
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error(`Google Drive returned ${response.status}${body ? `: ${body.slice(0, 240)}` : ''}`);
+    }
+    return response;
+  }
+  async function sync() {
+    status('Connecting to Google Drive…');
+    try {
+      const token = await getToken();
+      let own = deviceFile();
+      const filename = FILE_PREFIX + own.deviceId + '.json';
+      const query = encodeURIComponent(`name contains '${FILE_PREFIX}' and trashed=false`);
+      let files = [], pageToken = '';
+      do {
+        const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+        const listing = await driveRequest(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${query}&pageSize=1000&fields=nextPageToken,files(id,name,modifiedTime)${tokenPart}`, token);
+        const page = await listing.json();
+        files.push(...(page.files || []));pageToken=page.nextPageToken || '';
+      } while (pageToken);
+      files = files.filter(file => file.name?.startsWith(FILE_PREFIX));
+      const remote = [];
+      for (const file of files) {
+        const response = await driveRequest(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`, token);
+        const data = await response.json();
+        if (data?.schema === 1 && data.app === APP && data.notes) remote.push(data);
+      }
+      const ownDriveFile = files.find(file => file.name === filename);
+      own = mergeDeviceFile(own, remote.find(file => file.deviceId === own.deviceId));
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(own));
+      const body = JSON.stringify(own);
+      if (ownDriveFile) {
+        await driveRequest(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(ownDriveFile.id)}?uploadType=media`, token,
+          { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      } else {
+        const boundary = 'ctnotes_' + makeId().replaceAll('-', '');
+        const metadata = JSON.stringify({ name: filename, parents: ['appDataFolder'], mimeType: 'application/json' });
+        const payload = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+        await driveRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', token,
+          { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: payload });
+      }
+      remote.push(own);
+      localStorage.setItem(CLOUD_CACHE_KEY, JSON.stringify(remote.filter(file => file.deviceId !== own.deviceId)));
+      window.dispatchEvent(new Event('common-texts-notes-changed'));
+      window.dispatchEvent(new Event('reader-notes-updated'));
+      status(`Synced notes from ${remote.length} device${remote.length === 1 ? '' : 's'}.`);
+      return true;
+    } catch (error) {
+      status(error?.message || 'Could not sync notes with Google Drive.', false);
+      return false;
+    }
+  }
+  window.CommonTextsNoteStore = { read, write, sync, deviceId: () => deviceFile().deviceId };
+})();
+</script><dialog id="reader-note-dialog" class="reader-note-dialog" aria-labelledby="reader-note-title">
+<header class="reader-note-heading"><h2 id="reader-note-title">Add note</h2><button type="button" class="reader-note-close" aria-label="Close note">Close</button></header>
+<div class="reader-note-format-tools" role="toolbar" aria-label="Text formatting"><button type="button" id="reader-note-bold" aria-label="Bold" title="Bold" aria-pressed="false"><strong>B</strong></button><button type="button" id="reader-note-italic" aria-label="Italic" title="Italic" aria-pressed="false"><em>I</em></button></div>
+<textarea id="reader-note-input" aria-label="Note text" placeholder="Write a note about this verse span"></textarea>
+<div class="reader-note-actions"><button type="button" id="reader-note-save">Save note</button><button type="button" id="reader-note-delete" hidden>Delete</button></div>
+</dialog><script>(()=>{
+ const book="Hume Government",storageKey='scripture-reader-span-notes-v1';
+ try{localStorage.removeItem('scripture-reader-notes-v1');}catch(_){}
+ const dialog=document.getElementById('reader-note-dialog'),title=document.getElementById('reader-note-title');
+ const input=document.getElementById('reader-note-input');
+ const saveButton=document.getElementById('reader-note-save');
+ const deleteButton=document.getElementById('reader-note-delete');
+ const boldButton=document.getElementById('reader-note-bold'),italicButton=document.getElementById('reader-note-italic');
+ const reading=document.querySelector('[aria-label="Chapter text"]'),notePane=document.querySelector('.reader-notes');
+ let editingKey=null;
+ function readNotes(){return window.CommonTextsNoteStore.read();}
+ function spanKey(row){const start=row.dataset.noteVerse||row.dataset.verse,end=row.dataset.noteEndVerse||row.dataset.endVerse||start;return `${book}|${start}-${end}`;}
+ function spanLabel(row){const first=row.dataset.verse,last=row.dataset.endVerse||first;return first===last?first:`${first}–${last}`;}
+ function showDialog(){if(!dialog.open)dialog.showModal();}
+ function markerAt(value,index){
+   const rest=value.slice(index);
+   if(rest.startsWith('******'))return{delimiter:'***',styles:['bold','italic'],empty:true};
+   if(rest.startsWith('****'))return{delimiter:'**',styles:['bold'],empty:true};
+   if(rest.startsWith('**')&&value.indexOf('**',index+2)<0)return{delimiter:'*',styles:['italic'],empty:true};
+   if(rest.startsWith('__')&&value.indexOf('__',index+2)<0)return{delimiter:'_',styles:['italic'],empty:true};
+   if(rest.startsWith('***'))return{delimiter:'***',styles:['bold','italic']};
+   if(rest.startsWith('___'))return{delimiter:'___',styles:['bold','italic']};
+   if(rest.startsWith('**'))return{delimiter:'**',styles:['bold']};
+   if(rest.startsWith('__'))return{delimiter:'__',styles:['bold']};
+   if(value[index]==='*')return{delimiter:'*',styles:['italic']};
+   if(value[index]==='_')return{delimiter:'_',styles:['italic']};
+   return null;
+ }
+ function findClosing(value,delimiter,start){
+   let close=value.indexOf(delimiter,start);const marker=delimiter[0];
+   while(close>=0){
+     if(delimiter.length>=3)return close;
+     if(delimiter.length===2&&(value[close-1]===marker||value[close+delimiter.length]===marker)||
+        delimiter.length===1&&(value[close-1]===marker||value[close+delimiter.length]===marker)){
+       close=value.indexOf(delimiter,close+delimiter.length);continue;
+     }
+     return close;
+   }
+   return -1;
+ }
+ function formattingRanges(value,base=0){
+   const ranges=[];
+   for(let index=0;index<value.length;){
+     const marker=markerAt(value,index);
+     if(marker){
+       const close=marker.empty?index+marker.delimiter.length:findClosing(value,marker.delimiter,index+marker.delimiter.length);
+       if(close>=index+marker.delimiter.length){
+         const contentStart=index+marker.delimiter.length,contentEnd=close;
+         ranges.push({start:base+index,end:base+close+marker.delimiter.length,contentStart:base+contentStart,contentEnd:base+contentEnd,delimiter:marker.delimiter,styles:marker.styles});
+         ranges.push(...formattingRanges(value.slice(contentStart,contentEnd),base+contentStart));
+         index=close+marker.delimiter.length;continue;
+       }
+     }
+     index++;
+   }
+   return ranges;
+ }
+ function appendFormattedText(target,value){
+   let plainStart=0,index=0;
+   while(index<value.length){
+     const marker=markerAt(value,index);
+     if(marker){
+       const close=marker.empty?index+marker.delimiter.length:findClosing(value,marker.delimiter,index+marker.delimiter.length);
+       if(close>=index+marker.delimiter.length){
+         if(index>plainStart)target.append(document.createTextNode(value.slice(plainStart,index)));
+         const inner=value.slice(index+marker.delimiter.length,close),innerNode=document.createDocumentFragment();
+         appendFormattedText(innerNode,inner);
+         let formatted=innerNode;
+         if(marker.styles.includes('italic')){const em=document.createElement('em');em.append(formatted);formatted=em;}
+         if(marker.styles.includes('bold')){const strong=document.createElement('strong');strong.append(formatted);formatted=strong;}
+         target.append(formatted);index=close+marker.delimiter.length;plainStart=index;continue;
+       }
+     }
+     index++;
+   }
+   if(plainStart<value.length)target.append(document.createTextNode(value.slice(plainStart)));
+ }
+ function enclosingRange(style,start,end){
+   return formattingRanges(input.value).filter(range=>range.styles.includes(style)&&range.contentStart<=start&&end<=range.contentEnd)
+     .sort((left,right)=>(left.end-left.start)-(right.end-right.start))[0]||null;
+ }
+ function updateFormattingButtons(){
+   const start=input.selectionStart,end=input.selectionEnd;
+   for(const [button,style] of [[boldButton,'bold'],[italicButton,'italic']]){
+     const active=Boolean(enclosingRange(style,start,end));button.setAttribute('aria-pressed',String(active));button.classList.toggle('is-active',active);
+   }
+ }
+ function replaceFormattingRange(range,delimiter,start,end){
+   const inner=input.value.slice(range.contentStart,range.contentEnd);
+   const relativeStart=Math.max(0,start-range.contentStart),relativeEnd=Math.max(relativeStart,end-range.contentStart);
+   input.setRangeText(delimiter+inner+delimiter,range.start,range.end,'preserve');
+   const contentStart=range.start+delimiter.length;
+   input.setSelectionRange(contentStart+relativeStart,contentStart+relativeEnd);
+ }
+ function toggleFormatting(style){
+   const start=input.selectionStart,end=input.selectionEnd,selected=input.value.slice(start,end);
+   const active=enclosingRange(style,start,end);
+   if(active){
+     let remaining='';
+     if(active.styles.length===2)remaining=style==='bold'?active.delimiter[0]:active.delimiter.slice(0,2);
+     replaceFormattingRange(active,remaining,start,end);
+   }else{
+     const other=enclosingRange(style==='bold'?'italic':'bold',start,end);
+     if(other&&start===other.contentStart&&end===other.contentEnd&&other.styles.length===1){
+       replaceFormattingRange(other,other.delimiter[0].repeat(3),start,end);
+     }else{
+       const delimiter=style==='bold'?'**':other&&other.styles.includes('bold')?'_':'*';
+       input.setRangeText(delimiter+selected+delimiter,start,end,'preserve');
+       input.setSelectionRange(start+delimiter.length,start+delimiter.length+selected.length);
+     }
+   }
+   input.focus();input.dispatchEvent(new Event('input',{bubbles:true}));updateFormattingButtons();
+ }
+ function openSpanNote(row){
+   editingKey=spanKey(row);const body=readNotes()[editingKey]||'';
+   title.textContent=`Add note · ${spanLabel(row)}`;input.value=body;input.setCustomValidity('');
+   saveButton.textContent=body?'Save changes':'Save note';deleteButton.hidden=!body;
+   showDialog();input.focus();updateFormattingButtons();
+ }
+ function renderNotes(){
+   document.querySelectorAll('.reader-note-mark').forEach(mark=>mark.remove());
+   notePane.querySelectorAll('.reader-personal-footnote').forEach(note=>note.remove());
+   const notes=readNotes();
+   const entries=[];
+   for(const note of notePane.querySelectorAll('.footnote')){
+     const marker=[...reading.querySelectorAll('.footnote-ref a')].find(link=>link.getAttribute('href')===`#${note.id}`);
+     entries.push({item:note,marker,number:note.querySelector('a[id^="reader-note-ref-"]')});
+   }
+   let ordinal=0;
+   for(const row of reading.querySelectorAll('.verse-row[data-verse]')){
+     const reference=row.querySelector('.verse-ref');if(!reference)continue;
+     reference.setAttribute('role','button');reference.setAttribute('tabindex','0');
+     reference.setAttribute('aria-label',`Add or view personal note for ${spanLabel(row)}`);
+     reference.title='Add or view personal note';
+     reference.onclick=()=>openSpanNote(row);
+     reference.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openSpanNote(row);}};
+     if(!notes[spanKey(row)])continue;
+     const markerId=`reader-personal-marker-${ordinal++}`;
+     const marker=document.createElement('button');marker.type='button';marker.id=markerId;marker.className='reader-note-mark';marker.textContent='✎';marker.title=`Open personal note for ${spanLabel(row)}`;marker.setAttribute('aria-label',`Open personal note for ${spanLabel(row)}`);
+     marker.addEventListener('click',()=>openSpanNote(row));reference.insertAdjacentElement('afterend',marker);
+     const item=document.createElement('div');item.className='footnote reader-personal-footnote';item.dataset.verse=row.dataset.verse;item.dataset.endVerse=row.dataset.endVerse||row.dataset.verse;
+     const icon=document.createElement('a');icon.id=`reader-personal-note-ref-${ordinal}`;icon.className='reader-personal-note-icon';icon.href=`#${markerId}`;icon.textContent='✎';icon.setAttribute('aria-label',`Personal note for ${spanLabel(row)}`);icon.addEventListener('click',event=>{event.preventDefault();openSpanNote(row);});
+     const body=document.createElement('p');body.className='reader-personal-note-text';const verseLabel=document.createElement('span');verseLabel.className='reader-personal-note-reference';verseLabel.textContent=spanLabel(row);const text=document.createElement('span');appendFormattedText(text,notes[spanKey(row)]);body.append(icon,document.createTextNode(' '),verseLabel,document.createTextNode(' '),text);
+     item.append(body);entries.push({item,marker,personal:true});
+   }
+   entries.sort((left,right)=>{
+     if(!left.marker&&!right.marker)return 0;
+     if(!left.marker)return 1;if(!right.marker)return -1;
+     const relation=left.marker.compareDocumentPosition(right.marker);
+     if(relation&Node.DOCUMENT_POSITION_FOLLOWING)return -1;
+     if(relation&Node.DOCUMENT_POSITION_PRECEDING)return 1;
+     return 0;
+   });
+   const emptyMessage=[...notePane.children].find(item=>item.tagName==='P'&&item.textContent==='No notes for this chapter.');
+   if(entries.length&&emptyMessage)emptyMessage.remove();
+   let builtInNumber=0;
+   entries.forEach(entry=>{
+     if(entry.personal){notePane.appendChild(entry.item);return;}
+     const displayNumber=String(++builtInNumber);
+     if(entry.number)entry.number.textContent=`${displayNumber}.`;
+     for(const link of reading.querySelectorAll('.footnote-ref a'))if(link.getAttribute('href')===`#${entry.item.id}`)link.textContent=displayNumber;
+     notePane.appendChild(entry.item);
+   });
+   if(!entries.length&&!emptyMessage){const empty=document.createElement('p');empty.textContent='No notes for this chapter.';notePane.appendChild(empty);}
+   window.dispatchEvent(new Event('reader-notes-updated'));
+ }
+ dialog.querySelector('.reader-note-close').addEventListener('click',()=>dialog.close());
+ boldButton.addEventListener('mousedown',event=>event.preventDefault());
+ italicButton.addEventListener('mousedown',event=>event.preventDefault());
+ boldButton.addEventListener('click',()=>toggleFormatting('bold'));
+ italicButton.addEventListener('click',()=>toggleFormatting('italic'));
+ input.addEventListener('input',()=>{input.setCustomValidity('');updateFormattingButtons();});
+ input.addEventListener('select',updateFormattingButtons);
+ input.addEventListener('keyup',updateFormattingButtons);
+ input.addEventListener('click',updateFormattingButtons);
+ input.addEventListener('focus',updateFormattingButtons);
+ input.addEventListener('pointerup',updateFormattingButtons);
+ input.addEventListener('mouseup',updateFormattingButtons);
+ input.addEventListener('touchend',updateFormattingButtons);
+ document.addEventListener('selectionchange',()=>{if(dialog.open&&document.activeElement===input)updateFormattingButtons();});
+ saveButton.addEventListener('click',()=>{
+   input.setCustomValidity('');
+   const body=input.value.trim();if(!body){input.focus();return;}
+   try{window.CommonTextsNoteStore.write(editingKey,body);}catch(_){input.setCustomValidity('Could not save this note in local browser storage.');input.reportValidity();return;}
+   dialog.close();renderNotes();
+ });
+ deleteButton.addEventListener('click',()=>{
+   if(!editingKey)return;
+   try{window.CommonTextsNoteStore.write(editingKey,'',true);}catch(_){input.setCustomValidity('Could not update local browser storage.');input.reportValidity();return;}
+   dialog.close();renderNotes();
+ });
+ window.addEventListener('common-texts-notes-changed',renderNotes);
+ renderNotes();
+})();</script><script>(()=>{
+ const currentBook="Hume Government",bookNames={"Gen": "Genesis", "Exod": "Exodus", "Lev": "Leviticus", "Num": "Numbers", "Deut": "Deuteronomy", "Josh": "Joshua", "Judg": "Judges", "Ruth": "Ruth", "1Sam": "1 Samuel", "2Sam": "2 Samuel", "1Kgs": "1 Kings", "2Kgs": "2 Kings", "1Chr": "1 Chronicles", "2Chr": "2 Chronicles", "Ezra": "Ezra", "Neh": "Nehemiah", "Esth": "Esther", "Job": "Job", "Ps": "Psalms", "Prov": "Proverbs", "Eccl": "Ecclesiastes", "Song": "Song of Solomon", "Isa": "Isaiah", "Jer": "Jeremiah", "Lam": "Lamentations", "Ezek": "Ezekiel", "Dan": "Daniel", "Hos": "Hosea", "Joel": "Joel", "Amos": "Amos", "Obad": "Obadiah", "Jonah": "Jonah", "Mic": "Micah", "Nah": "Nahum", "Hab": "Habakkuk", "Zeph": "Zephaniah", "Hag": "Haggai", "Zech": "Zechariah", "Mal": "Malachi", "Matt": "Matthew", "Mark": "Mark", "Luke": "Luke", "John": "John", "Acts": "Acts", "Rom": "Romans", "1Cor": "1 Corinthians", "2Cor": "2 Corinthians", "Gal": "Galatians", "Eph": "Ephesians", "Phil": "Philippians", "Col": "Colossians", "1Thess": "1 Thessalonians", "2Thess": "2 Thessalonians", "1Tim": "1 Timothy", "2Tim": "2 Timothy", "Titus": "Titus", "Phlm": "Philemon", "Heb": "Hebrews", "Jas": "James", "1Pet": "1 Peter", "2Pet": "2 Peter", "1John": "1 John", "2John": "2 John", "3John": "3 John", "Jude": "Jude", "Rev": "Revelation", "Iliad": "Iliad", "Odyssey": "Odyssey", "AthPol": "Constitution of the Athenians", "1 Locke": "1 Locke - First Treatise of Government", "2 Locke": "2 Locke - Second Treatise of Government", "Declaration": "United States Declaration of Independence", "US Confederation Articles": "Articles of Confederation", "Preamble": "Preamble to the Constitution of the United States", "Constitution": "Constitution of the United States", "Amendments": "Amendments to the Constitution of the United States", "RI Charter": "Rhode Island Charter of 1663", "Hume Contract": "David Hume - Of the Original Contract", "Hume Government": "David Hume - Of the First Principles of Government", "Hume Parliament": "David Hume - Of the Independency of Parliament", "RI Constitution": "Rhode Island Constitution of 1842", "1 Rousseau": "The Social Contract - Book I", "2 Rousseau": "The Social Contract - Book II", "3 Rousseau": "The Social Contract - Book III", "4 Rousseau": "The Social Contract - Book IV"},bookOrder=["Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2Sam", "1Kgs", "2Kgs", "1Chr", "2Chr", "Ezra", "Neh", "Esth", "Job", "Ps", "Prov", "Eccl", "Song", "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel", "Amos", "Obad", "Jonah", "Mic", "Nah", "Hab", "Zeph", "Hag", "Zech", "Mal", "Matt", "Mark", "Luke", "John", "Acts", "Rom", "1Cor", "2Cor", "Gal", "Eph", "Phil", "Col", "1Thess", "2Thess", "1Tim", "2Tim", "Titus", "Phlm", "Heb", "Jas", "1Pet", "2Pet", "1John", "2John", "3John", "Jude", "Rev", "Iliad", "Odyssey", "AthPol", "1 Locke", "2 Locke", "Declaration", "US Confederation Articles", "Preamble", "Constitution", "Amendments", "RI Charter", "RI Constitution", "Hume Contract", "Hume Government", "Hume Parliament", "1 Rousseau", "2 Rousseau", "3 Rousseau", "4 Rousseau"];
+ const menu=document.querySelector('.reader-menu'),toggle=menu.querySelector('.reader-menu-toggle'),options=menu.querySelector('.reader-menu-options');
+ const syncButton=document.getElementById('reader-notes-sync'),syncStatus=document.getElementById('reader-notes-sync-status');
+ const dialog=document.getElementById('reader-notes-list-dialog'),title=document.getElementById('reader-notes-list-title'),list=dialog.querySelector('.reader-notes-list');
+ function closeMenu(){options.hidden=true;toggle.setAttribute('aria-expanded','false');}
+ const contents=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>{closeMenu();contents.showModal();});contents.querySelector('.contents-close').addEventListener('click',()=>contents.close());contents.addEventListener('click',event=>{if(event.target===contents)contents.close();});
+ const translationNotes=document.getElementById('reader-translation-notes');document.getElementById('reader-translation-notes-open').addEventListener('click',()=>{closeMenu();translationNotes.showModal();});document.getElementById('reader-translation-notes-close').addEventListener('click',()=>translationNotes.close());translationNotes.addEventListener('click',event=>{if(event.target===translationNotes)translationNotes.close();});
+ const about=document.getElementById('reader-about');document.getElementById('reader-about-open').addEventListener('click',()=>{closeMenu();about.showModal();});document.getElementById('reader-about-close').addEventListener('click',()=>about.close());
+ toggle.addEventListener('click',()=>{options.hidden=!options.hidden;toggle.setAttribute('aria-expanded',String(!options.hidden));});
+ document.addEventListener('click',event=>{if(!menu.contains(event.target))closeMenu();});
+ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!options.hidden){closeMenu();toggle.focus();}});
+ dialog.querySelector('.reader-notes-list-close').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
+ function openList(scope){
+   closeMenu();title.textContent=scope==='book'?'Notes - This Book':'Notes - All';list.replaceChildren();
+   let saved=window.CommonTextsNoteStore.read();
+   const entries=[];
+   for(const [key,text] of Object.entries(saved)){
+     const match=/^([^|]+)\|(\d+):(\d+)-(\d+):(\d+)$/.exec(key);
+     if(!match||typeof text!=='string'||!text.trim()||(scope==='book'&&match[1]!==currentBook))continue;
+     entries.push({book:match[1],chapter:Number(match[2]),verse:Number(match[3]),endChapter:Number(match[4]),endVerse:Number(match[5]),text});
+   }
+   entries.sort((a,b)=>{let ai=bookOrder.indexOf(a.book),bi=bookOrder.indexOf(b.book);if(ai<0)ai=bookOrder.length;if(bi<0)bi=bookOrder.length;return ai-bi||a.book.localeCompare(b.book)||a.chapter-b.chapter||a.verse-b.verse||a.endChapter-b.endChapter||a.endVerse-b.endVerse;});
+   if(!entries.length){const empty=document.createElement('p');empty.textContent='No notes found.';list.append(empty);}
+   for(const entry of entries){
+     const button=document.createElement('button');button.type='button';button.className='reader-notes-list-entry';
+     const ref=document.createElement('strong');let address=`${entry.chapter}:${entry.verse}`;
+     if(entry.chapter!==entry.endChapter||entry.verse!==entry.endVerse)address+=entry.chapter===entry.endChapter?`–${entry.endVerse}`:`–${entry.endChapter}:${entry.endVerse}`;
+     ref.textContent=`${bookNames[entry.book]||entry.book} ${address}`;
+     const text=document.createElement('span');text.textContent=entry.text;button.append(ref,text);
+     button.addEventListener('click',()=>{dialog.close();const root=window.READER_ROOT;
+       if(typeof root==='string')window.location.href=`${root}${encodeURIComponent(entry.book)}/${entry.chapter}.html?verse=${entry.verse}`;
+       else window.location.href=`/reader?ref=${encodeURIComponent(`${entry.book} ${entry.chapter}:${entry.verse}`)}`;
+     });list.append(button);
+   }
+   dialog.showModal();
+ }
+ options.querySelectorAll('[data-notes-scope]').forEach(button=>button.addEventListener('click',()=>openList(button.dataset.notesScope)));
+ syncButton.addEventListener('click',async()=>{
+   syncButton.disabled=true;syncButton.textContent='Syncing notes…';syncStatus.textContent='';
+   const ok=await window.CommonTextsNoteStore.sync();
+   syncButton.disabled=false;syncButton.textContent='Sync Notes with Google Drive';
+ });
+ window.addEventListener('common-texts-sync-status',event=>{syncStatus.textContent=event.detail.message;});
+})();</script><script>window.READER_ROOT="../";window.READER_BOOKS=[{"id": "1 Locke", "name": "1 Locke - First Treatise of Government", "names": ["1 Locke - First Treatise of Government"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}, {"id": "1 Rousseau", "name": "The Social Contract - Book I", "names": ["1 Rousseau", "The Social Contract - Book I"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9]}, {"id": "1Chr", "name": "1 Chronicles", "names": ["1Chr", "1 Chronicles", "First Chronicles", "I Chronicles"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]}, {"id": "1Cor", "name": "1 Corinthians", "names": ["1Cor", "1 Corinthians", "First Corinthians", "I Corinthians"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}, {"id": "1John", "name": "1 John", "names": ["1John", "1 John", "1 Jn"], "chapters": [1, 2, 3, 4, 5]}, {"id": "1Kgs", "name": "1 Kings", "names": ["1Kgs", "1 Kings", "First Kings", "I Kings"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]}, {"id": "1Pet", "name": "1 Peter", "names": ["1Pet", "1 Peter"], "chapters": [1, 2, 3, 4, 5]}, {"id": "1Sam", "name": "1 Samuel", "names": ["1Sam", "1 Samuel", "First Samuel", "I Samuel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]}, {"id": "1Thess", "name": "1 Thessalonians", "names": ["1Thess", "1 Thessalonians"], "chapters": [1, 2, 3, 4, 5]}, {"id": "1Tim", "name": "1 Timothy", "names": ["1Tim", "1 Timothy"], "chapters": [1, 2, 3, 4, 5, 6]}, {"id": "2 Locke", "name": "2 Locke - Second Treatise of Government", "names": ["2 Locke - Second Treatise of Government"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}, {"id": "2 Rousseau", "name": "The Social Contract - Book II", "names": ["2 Rousseau", "The Social Contract - Book II"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}, {"id": "2Chr", "name": "2 Chronicles", "names": ["2Chr", "2 Chronicles", "Second Chronicles", "II Chronicles"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]}, {"id": "2Cor", "name": "2 Corinthians", "names": ["2Cor", "2 Corinthians", "Second Corinthians", "II Corinthians"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}, {"id": "2John", "name": "2 John", "names": ["2John", "2 John", "2 Jn"], "chapters": [1]}, {"id": "2Kgs", "name": "2 Kings", "names": ["2Kgs", "2 Kings", "Second Kings", "II Kings"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]}, {"id": "2Pet", "name": "2 Peter", "names": ["2Pet", "2 Peter"], "chapters": [1, 2, 3]}, {"id": "2Sam", "name": "2 Samuel", "names": ["2Sam", "2 Samuel", "Second Samuel", "II Samuel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}, {"id": "2Thess", "name": "2 Thessalonians", "names": ["2Thess", "2 Thessalonians"], "chapters": [1, 2, 3]}, {"id": "2Tim", "name": "2 Timothy", "names": ["2Tim", "2 Timothy"], "chapters": [1, 2, 3, 4]}, {"id": "3 Rousseau", "name": "The Social Contract - Book III", "names": ["3 Rousseau", "The Social Contract - Book III"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]}, {"id": "3John", "name": "3 John", "names": ["3John", "3 John", "3 Jn"], "chapters": [1]}, {"id": "4 Rousseau", "name": "The Social Contract - Book IV", "names": ["4 Rousseau", "The Social Contract - Book IV"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9]}, {"id": "Acts", "name": "Acts", "names": ["Acts", "Acts"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}, {"id": "Amendments", "name": "Amendments to the Constitution of the United States", "names": ["Amendments", "Amendments to the Constitution of the United States"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]}, {"id": "Amos", "name": "Amos", "names": ["Amos", "Amos"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9]}, {"id": "AthPol", "name": "Constitution of the Athenians", "names": ["AthPol", "Constitution of the Athenians"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69]}, {"id": "Col", "name": "Colossians", "names": ["Col", "Colossians"], "chapters": [1, 2, 3, 4]}, {"id": "Constitution", "name": "Constitution of the United States", "names": ["Constitution", "Constitution of the United States"], "chapters": [1, 2, 3, 4, 5, 6, 7]}, {"id": "Dan", "name": "Daniel", "names": ["Dan", "Daniel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}, {"id": "Declaration", "name": "United States Declaration of Independence", "names": ["Declaration", "United States Declaration of Independence"], "chapters": [1]}, {"id": "Deut", "name": "Deuteronomy", "names": ["Deut", "Deuteronomy"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]}, {"id": "Eccl", "name": "Ecclesiastes", "names": ["Eccl", "Ecclesiastes"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}, {"id": "Eph", "name": "Ephesians", "names": ["Eph", "Ephesians"], "chapters": [1, 2, 3, 4, 5, 6]}, {"id": "Esth", "name": "Esther", "names": ["Esth", "Esther"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}, {"id": "Exod", "name": "Exodus", "names": ["Exod", "Exodus"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]}, {"id": "Ezek", "name": "Ezekiel", "names": ["Ezek", "Ezekiel"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]}, {"id": "Ezra", "name": "Ezra", "names": ["Ezra", "Ezra"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}, {"id": "Gal", "name": "Galatians", "names": ["Gal", "Galatians"], "chapters": [1, 2, 3, 4, 5, 6]}, {"id": "Gen", "name": "Genesis", "names": ["Gen", "Genesis"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]}, {"id": "Hab", "name": "Habakkuk", "names": ["Hab", "Habakkuk"], "chapters": [1, 2, 3]}, {"id": "Hag", "name": "Haggai", "names": ["Hag", "Haggai"], "chapters": [1, 2]}, {"id": "Heb", "name": "Hebrews", "names": ["Heb", "Hebrews"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}, {"id": "Hos", "name": "Hosea", "names": ["Hos", "Hosea"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]}, {"id": "Hume Contract", "name": "David Hume - Of the Original Contract", "names": ["Hume Contract", "David Hume - Of the Original Contract"], "chapters": [1]}, {"id": "Hume Government", "name": "David Hume - Of the First Principles of Government", "names": ["Hume Government", "David Hume - Of the First Principles of Government"], "chapters": [1]}, {"id": "Hume Parliament", "name": "David Hume - Of the Independency of Parliament", "names": ["Hume Parliament", "David Hume - Of the Independency of Parliament"], "chapters": [1]}, {"id": "Iliad", "name": "Iliad", "names": ["Iliad", "Iliad"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}, {"id": "Isa", "name": "Isaiah", "names": ["Isa", "Isaiah"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]}, {"id": "Jas", "name": "James", "names": ["Jas", "James"], "chapters": [1, 2, 3, 4, 5]}, {"id": "Jer", "name": "Jeremiah", "names": ["Jer", "Jeremiah"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52]}, {"id": "Job", "name": "Job", "names": ["Job", "Job"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]}, {"id": "Joel", "name": "Joel", "names": ["Joel", "Joel"], "chapters": [1, 2, 3, 4]}, {"id": "John", "name": "John", "names": ["John", "John", "Jn"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]}, {"id": "Jonah", "name": "Jonah", "names": ["Jonah", "Jonah"], "chapters": [1, 2, 3, 4]}, {"id": "Josh", "name": "Joshua", "names": ["Josh", "Joshua"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}, {"id": "Jude", "name": "Jude", "names": ["Jude", "Jude"], "chapters": [1]}, {"id": "Judg", "name": "Judges", "names": ["Judg", "Judges"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]}, {"id": "Lam", "name": "Lamentations", "names": ["Lam", "Lamentations"], "chapters": [1, 2, 3, 4, 5]}, {"id": "Lev", "name": "Leviticus", "names": ["Lev", "Leviticus"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]}, {"id": "Luke", "name": "Luke", "names": ["Luke", "Luke", "Lk"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}, {"id": "Mal", "name": "Malachi", "names": ["Mal", "Malachi"], "chapters": [1, 2, 3]}, {"id": "Mark", "name": "Mark", "names": ["Mark", "Mark", "Mrk"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}, {"id": "Matt", "name": "Matthew", "names": ["Matt", "Matthew"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]}, {"id": "Mic", "name": "Micah", "names": ["Mic", "Micah"], "chapters": [1, 2, 3, 4, 5, 6, 7]}, {"id": "Nah", "name": "Nahum", "names": ["Nah", "Nahum"], "chapters": [1, 2, 3]}, {"id": "Neh", "name": "Nehemiah", "names": ["Neh", "Nehemiah"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}, {"id": "Num", "name": "Numbers", "names": ["Num", "Numbers"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]}, {"id": "Obad", "name": "Obadiah", "names": ["Obad", "Obadiah"], "chapters": [1]}, {"id": "Odyssey", "name": "Odyssey", "names": ["Odyssey", "Odyssey"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}, {"id": "Phil", "name": "Philippians", "names": ["Phil", "Philippians"], "chapters": [1, 2, 3, 4]}, {"id": "Phlm", "name": "Philemon", "names": ["Phlm", "Philemon"], "chapters": [1]}, {"id": "Preamble", "name": "Preamble to the Constitution of the United States", "names": ["Preamble", "Preamble to the Constitution of the United States"], "chapters": [1]}, {"id": "Prov", "name": "Proverbs", "names": ["Prov", "Proverbs"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]}, {"id": "Ps", "name": "Psalms", "names": ["Ps", "Psalms", "Psalm"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150]}, {"id": "RI Charter", "name": "Rhode Island Charter of 1663", "names": ["RI Charter", "Rhode Island Charter of 1663"], "chapters": [1]}, {"id": "RI Constitution", "name": "Rhode Island Constitution of 1842", "names": ["RI Constitution", "Rhode Island Constitution of 1842"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]}, {"id": "Rev", "name": "Revelation", "names": ["Rev", "Revelation"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]}, {"id": "Rom", "name": "Romans", "names": ["Rom", "Romans"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]}, {"id": "Ruth", "name": "Ruth", "names": ["Ruth", "Ruth"], "chapters": [1, 2, 3, 4]}, {"id": "Song", "name": "Song of Solomon", "names": ["Song", "Song of Solomon"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8]}, {"id": "Titus", "name": "Titus", "names": ["Titus", "Titus"], "chapters": [1, 2, 3]}, {"id": "US Confederation Articles", "name": "Articles of Confederation", "names": ["US Confederation Articles", "Articles of Confederation"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}, {"id": "Zech", "name": "Zechariah", "names": ["Zech", "Zechariah"], "chapters": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]}, {"id": "Zeph", "name": "Zephaniah", "names": ["Zeph", "Zephaniah"], "chapters": [1, 2, 3]}];</script><script src="../offline.js"></script>
