@@ -27,8 +27,8 @@ DB=ROOT/'translations.sqlite'
 REQUEST_DATABASES=threading.local()
 VALIDATION_INVALIDATION_REASON='Invalidated from the validation page.'
 PROFILE=DATA/'chatgpt_profile.json'
-BOOKS=segmenter.OT+segmenter.NT+['Odyssey','AthPol','1 Locke','2 Locke','Declaration',
-                                'Articles','Preamble','Constitution','Amendments',
+BOOKS=segmenter.OT+segmenter.NT+['Iliad','Odyssey','AthPol','1 Locke','2 Locke','Declaration',
+                                'US Confederation Articles','Preamble','Constitution','Amendments','RI Charter','RI Constitution','Hume Contract','Hume Government','Hume Parliament',
                                 '1 Rousseau','2 Rousseau','3 Rousseau','4 Rousseau']
 BOOK_FULL_NAMES={
     'Gen':'Genesis','Exod':'Exodus','Lev':'Leviticus','Num':'Numbers','Deut':'Deuteronomy',
@@ -44,14 +44,24 @@ BOOK_FULL_NAMES={
     'Phil':'Philippians','Col':'Colossians','1Thess':'1 Thessalonians','2Thess':'2 Thessalonians',
     '1Tim':'1 Timothy','2Tim':'2 Timothy','Titus':'Titus','Phlm':'Philemon','Heb':'Hebrews',
     'Jas':'James','1Pet':'1 Peter','2Pet':'2 Peter','1John':'1 John','2John':'2 John',
-    '3John':'3 John','Jude':'Jude','Rev':'Revelation','Odyssey':'Odyssey',
+    '3John':'3 John','Jude':'Jude','Rev':'Revelation','Iliad':'Iliad','Odyssey':'Odyssey',
     'AthPol':'Constitution of the Athenians',
-    '1 Locke':'1 Locke', '2 Locke':'2 Locke',
-    'Declaration':'Declaration of Independence', 'Articles':'Articles of Confederation',
-    'Preamble':'Preamble', 'Constitution':'Constitution of the United States',
-    'Amendments':'Constitutional Amendments', '1 Rousseau':'1 Rousseau',
-    '2 Rousseau':'2 Rousseau','3 Rousseau':'3 Rousseau','4 Rousseau':'4 Rousseau'
+    '1 Locke':'1 Locke - First Treatise of Government', '2 Locke':'2 Locke - Second Treatise of Government',
+    'Declaration':'United States Declaration of Independence', 'US Confederation Articles':'Articles of Confederation',
+    'Preamble':'Preamble to the Constitution of the United States', 'Constitution':'Constitution of the United States',
+    'Amendments':'Amendments to the Constitution of the United States', 'RI Charter':'Rhode Island Charter of 1663',
+    'Hume Contract':'David Hume - Of the Original Contract', 'Hume Government':'David Hume - Of the First Principles of Government',
+    'Hume Parliament':'David Hume - Of the Independency of Parliament',
+    'RI Constitution':'Rhode Island Constitution of 1842', '1 Rousseau':'The Social Contract - Book I',
+    '2 Rousseau':'The Social Contract - Book II','3 Rousseau':'The Social Contract - Book III','4 Rousseau':'The Social Contract - Book IV'
 }
+BOOK_LIST_NAMES={'Iliad':'Iliad','Odyssey':'Odyssey','AthPol':'Athens Const.',
+    '1 Locke':'1 Locke - Govern.','2 Locke':'2 Locke - Govern.',
+    '1 Rousseau':'1 Rousseau','2 Rousseau':'2 Rousseau','3 Rousseau':'3 Rousseau','4 Rousseau':'4 Rousseau',
+    'Hume Contract':'Hume - Contract','Hume Government':'Hume - Govern.','Hume Parliament':'Hume - Parliam.',
+    'Declaration':'US Indep.','US Confederation Articles':'US Confed.','Preamble':'US Preamble',
+    'Constitution':'US Const.','Amendments':'US Amend.',
+    'RI Charter':'RI Chart.','RI Constitution':'RI Const.'}
 EXTRA_BOOK_NAMES=('Tobit','Judith','Greek Esther','Wisdom of Solomon','Sirach','Baruch',
                   '1 Maccabees','2 Maccabees','1 Esdras','Prayer of Manasseh','Psalm 151',
                   '3 Maccabees','2 Esdras','4 Maccabees','Additions to Daniel')
@@ -102,9 +112,22 @@ def parse_passage_reference(value):
     aliases['Luke'].add(normalize_book_name('Lk'))
     aliases['Mark'].add(normalize_book_name('Mrk'))
     aliases['Constitution'].update(map(normalize_book_name,
-                                        ('U.S. Constitution','United States Constitution')))
+                                        ('U.S. Constitution','United States Constitution','US Const','USC')))
     aliases['Amendments'].update(map(normalize_book_name,
-                                     ('Bill of Rights','U.S. Amendments','Constitution Amendments')))
+                                     ('Bill of Rights','U.S. Amendments','Constitution Amendments','US Amend','USA')))
+    aliases['Declaration'].update(map(normalize_book_name,
+                                      ('US Indep','US Independence','US Declaration','Independence')))
+    aliases['AthPol'].update(map(normalize_book_name,
+                                 ('Athens','Athcon','Athens Constitution','Constitution of the Athenians')))
+    aliases['RI Constitution'].update(map(normalize_book_name,
+                                          ('RI Const','Rhode Island Constitution')))
+    aliases['RI Charter'].update(map(normalize_book_name,
+                                     ('RI Chart','Rhode Island Charter','Rhode Island Royal Charter')))
+    aliases['US Confederation Articles'].update(map(normalize_book_name,
+        ('Articles','Articles of Confederation','US Confed','US Confederation','US Articles')))
+    aliases['Hume Parliament'].update(map(normalize_book_name,('Hume Parl','Hume Parliam','Hume Parliament')))
+    aliases['1 Locke'].update(map(normalize_book_name,('1 Locke Government','1 Locke - Government','First Locke Government')))
+    aliases['2 Locke'].update(map(normalize_book_name,('2 Locke Government','2 Locke - Government','Second Locke Government')))
     for book in ('1 Rousseau','2 Rousseau','3 Rousseau','4 Rousseau'):
         aliases[book].add(normalize_book_name('Rousseau Book '+book[0]))
     aliases['1John'].add(normalize_book_name('1 Jn'))
@@ -113,7 +136,7 @@ def parse_passage_reference(value):
     for book in EXTRA_BOOK_NAMES:aliases[book]={normalize_book_name(book)}
     exact={book for book,names in aliases.items() if key in names}
     candidates=exact or {book for book,names in aliases.items() if any(name.startswith(key) for name in names)}
-    if not candidates:raise ValueError(f'No Bible book matches “{raw_book}”. Try a longer spelling.')
+    if not candidates:raise ValueError(f'No book matches “{raw_book}”. Try a longer spelling.')
     if len(candidates)>1:raise ValueError(f'“{raw_book}” could refer to {", ".join(sorted(candidates))}; type more letters.')
     book=candidates.pop()
     chapter=int(match['chapter']);verse_number=int(match['verse']) if match['verse'] else None
@@ -141,7 +164,7 @@ def parse_reader_reference(value):
         # “1 John” through the same alias resolution as other reader lookups.
         return parse_passage_reference(value.strip()+' 1')
 
-INLINE=re.compile(r'\[([^\]]+)]\((https?://[^)]+)\)|\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\ue000(\d+)\ue001|\[(\d+)\]|\[([A-Za-z])\]')
+INLINE=re.compile(r'\[([^\]]+)]\(((?:https?://|mailto:)[^)]+)\)|\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\ue000(\d+)\ue001|\[(\d+)\]|\[([A-Za-z])\]')
 
 def strip_unpaired_asterisks(text):
     superscripts='⁰¹²³⁴⁵⁶⁷⁸⁹'
@@ -200,12 +223,29 @@ def emphasis_text_map(value):
 def restore_note_emphasis(raw,notes):
     """Restore italics from the raw notes section into indexed note fields."""
     heading=re.search(r'(?im)^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?Notes(?:\*\*|__)?[ \t]*$',raw or '')
-    if not heading or not notes:return
+    if not notes:return
+    # Match indexed notes to complete raw entries so punctuation, formatting,
+    # and paragraph boundaries come from the text the model returned.
+    if heading:
+        source_notes=(raw or '')[heading.end():]
+    else:
+        first_note=re.search(r'(?m)^[ \t]*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\])\s+\S',raw or '')
+        if not first_note:return
+        source_notes=(raw or '')[first_note.start():]
+    entry_marker=re.compile(r'(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s+|\[\d+\]\s*)')
+    entries=list(entry_marker.finditer(source_notes))
+    candidates=[source_notes[m.end():entries[i+1].start() if i+1<len(entries) else len(source_notes)].strip()
+                for i,m in enumerate(entries)]
+    for note in notes:
+        needle=emphasis_text_map(clean_note_text(note['note']))[0]
+        if len(needle)<12:continue
+        matches=[entry for entry in candidates if needle[:min(80,len(needle))] in emphasis_text_map(entry)[0]]
+        if len(matches)==1:note['display_note']=matches[0]
     fields=[]
     for note in notes:
         fields.append((str(note['ordinal']),str(note['ordinal']),note['term']))
         fields.append((str(note['ordinal']),str(note['ordinal']),note['note']))
-    source=strip_unpaired_asterisks(raw[heading.end():])
+    source=strip_unpaired_asterisks(source_notes)
     emphasis=re.compile(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)',re.S)
     restored=[list(field) for field in fields]
     cursors=[0]*len(restored)
@@ -231,6 +271,21 @@ def restore_note_emphasis(raw,notes):
 
 def inline_markup(text,footnotes=None,ref_counts=None,allow_bold=True,allow_italic=True):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
+    combined=re.search(r'(?<!\*)\*\*\*(?!\*)(.+?)(?<!\*)\*\*\*(?!\*)|(?<!_)___(?!_)(.+?)(?<!_)___(?!_)',text)
+    if combined:
+        content=inline_markup(combined.group(1) or combined.group(2),footnotes,ref_counts,allow_bold,allow_italic)
+        if allow_italic:content='<em>'+content+'</em>'
+        if allow_bold:content='<strong>'+content+'</strong>'
+        return (inline_markup(text[:combined.start()],footnotes,ref_counts,allow_bold,allow_italic)
+                +content+inline_markup(text[combined.end():],footnotes,ref_counts,allow_bold,allow_italic))
+    strike=re.search(r'~~([^\n]+?)~~',text)
+    if strike:
+        return (inline_markup(text[:strike.start()],footnotes,ref_counts,allow_bold,allow_italic)
+                +'<del>'+inline_markup(strike.group(1),footnotes,ref_counts,allow_bold,allow_italic)+'</del>'
+                +inline_markup(text[strike.end():],footnotes,ref_counts,allow_bold,allow_italic))
+    if allow_italic:
+        # Preserve italic markers inside a bold span when cleaning stray stars.
+        text=re.sub(r'\*\*(.+?)\*\*',lambda m:'**'+re.sub(r'(?<!\*)\*([^*\n]+)\*(?!\*)',r'_\1_',m.group(1))+'**',text)
     text=strip_unpaired_asterisks(text)
     def escaped_text(value):
         return html.escape(value).replace('\r\n','\n').replace('\r','\n').replace('\n','<br>')
@@ -332,9 +387,10 @@ def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None,al
     def normalize_quote_block(match):
         lines=[re.sub(r'^\s*>\s?', '', line).rstrip() for line in match.group().splitlines()]
         if not lines:return match.group()
-        if not lines[0].lstrip().startswith(('“','"','‘')):lines[0]='“'+lines[0]
+        has_explicit_opening=lines[0].lstrip().startswith(('“','"','‘'))
+        if not has_explicit_opening:lines[0]='“'+lines[0]
         marker_suffix=r'(?:(?:\ue000\d+\ue001)|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])*\s*$'
-        if not re.search(r'[”"’](?='+marker_suffix+')',lines[-1]):
+        if not has_explicit_opening and not re.search(r'[”"’](?='+marker_suffix+')',lines[-1]):
             lines[-1]=append_quote_closers(lines[-1],'”')
         return '\n'.join(lines)
     markdown=re.sub(r'(?m)^[ \t]*>[^\n]*(?:\n[ \t]*>[^\n]*)*',normalize_quote_block,markdown)
@@ -393,7 +449,7 @@ def clean_note_text(text,remove_bare_marker=False):
         match=marker.match(text)
         if not match:break
         text=text[match.end():].lstrip()
-    if remove_bare_marker and re.fullmatch(r'(?:\d+[.)]?|[A-Za-z]|[*†‡§¶])',text):return ''
+    if remove_bare_marker and re.fullmatch(r'(?:\d+[.)]?|\[[A-Za-z]\]|[A-Za-z]|[*†‡§¶])',text):return ''
     return text.strip()
 
 def verse_only_note_header(text):
@@ -406,12 +462,22 @@ def verse_only_note_header(text):
 
 def strip_leading_verse_note_header(text):
     text=(text or '').lstrip()
+    # References can be bolded alone or share bold formatting with the note
+    # heading. Retain any formatting that also applies to the heading.
+    reference=r'(?:(?:in\s+)?verses?\s+\d+(?::\d+)?|\d+:\d+|\d+\s*[-–—]\s*\d+)(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*'
+    bold=re.match(r'^(\*\*|__)('+reference+r')\s*[:.\-–—]?\s*(\1)(?:\s*[:.\-–—]\s*|\s+|$)',text,re.I)
+    if bold:return text[bold.end():].lstrip()
+    shared=re.match(r'^(\*\*|__)('+reference+r')\s*[:.\-–—]\s*(?=\S)',text,re.I)
+    if shared:return shared.group(1)+text[shared.end():]
+    plain=re.match(r'^'+reference+r'\s*[:.\-–—]\s*',text,re.I)
+    if plain:return text[plain.end():].lstrip()
+    original=text
     wrapped=re.match(r'^(?:\*\*|__)(.+?)(?:\*\*|__)(?=\s|[.:]|$)',text)
     if wrapped:text=wrapped.group(1)+text[wrapped.end():]
     match=re.match(
         r'(?i)^(?:(?:in\s+)?verses?\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*|'
         r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?)[.:]\s*',text)
-    return text[match.end():].lstrip() if match else text
+    return text[match.end():].lstrip() if match else original
 
 def strip_outer_note_header_quotes(term):
     """Drop one matching quote pair only when it encloses the whole header."""
@@ -427,7 +493,9 @@ def strip_outer_note_header_quotes(term):
         return inner.strip()
     return value
 
-def render_note(number,term,body,identifier=None,ref_id=None):
+def render_note(number,term,body,identifier=None,ref_id=None,raw_note=None,
+                footnotes=None,ref_counts=None):
+    footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
     term=clean_note_text(term,remove_bare_marker=True)
     term=strip_outer_note_header_quotes(term)
     body=clean_note_text(body)
@@ -438,13 +506,18 @@ def render_note(number,term,body,identifier=None,ref_id=None):
     target=f' id="{html.escape(identifier,quote=True)}"' if identifier else ''
     link_id=f' id="{html.escape(ref_id,quote=True)}"' if ref_id else ''
     link=f'<a href="#{html.escape(ref_id,quote=True)}-1"{link_id}>{number}.</a>' if ref_id else f'{number}.'
-    heading=f' <strong>{inline_markup(term)}</strong>' if term else ''
+    if raw_note:
+        raw_note=strip_leading_verse_note_header(raw_note)
+        return f'<div class="footnote"{target}>{markdown_html(raw_note,prefix=link+" ",footnotes=footnotes,ref_counts=ref_counts)}</div>'
+    rendered_term=inline_markup(term,footnotes=footnotes,ref_counts=ref_counts) if term else ''
+    heading=f' {rendered_term}' if term else ''
     body=re.sub(r'^\((?:verse|verses)\s+\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+)*\)\s*', '', body, flags=re.IGNORECASE)
     if not term:
-        content=markdown_html(body,prefix=link+' ')
+        content=markdown_html(body,prefix=link+' ',footnotes=footnotes,ref_counts=ref_counts)
         if not content:content=link
         return f'<div class="footnote"{target}>{content}</div>'
-    return f'<div class="footnote"{target}>{link}{heading} {markdown_html(body)}</div>'
+    content=markdown_html(body,prefix=link+heading+' ',footnotes=footnotes,ref_counts=ref_counts)
+    return f'<div class="footnote"{target}>{content}</div>'
 
 def db_open():
     db=translator.db_open(DB)
@@ -783,7 +856,8 @@ def verse(s):
     return int(m[1]),int(m[2])
 
 def display_verse_label(start,end,current_chapter=None):
-    first,last=verse(start),verse(end)
+    first=start if isinstance(start,tuple) else verse(start)
+    last=end if isinstance(end,tuple) else verse(end)
     if first==last:return str(first[1]) if current_chapter in (None,first[0]) else f'{first[0]}:{first[1]}'
     if first[0]==last[0]:
         return f'{first[1]}–{last[1]}' if current_chapter in (None,first[0]) else f'{first[0]}:{first[1]}–{last[1]}'
@@ -1093,6 +1167,12 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False,state_ov
             active=[]
         whitespace_len=len(text)-len(text.lstrip())
         leading=text[whitespace_len:]
+        # A Markdown blockquote prefix is layout syntax, not the first text
+        # character. Keep repeated quote marks after it so markdown_html can
+        # still recognize and render the blockquote.
+        blockquote_prefix=re.match(r'(?:>\s*)+',leading)
+        opening_start=whitespace_len+(blockquote_prefix.end() if blockquote_prefix else 0)
+        leading=text[opening_start:]
         opening_run=''
         for char in leading:
             if char not in '“‘':break
@@ -1111,13 +1191,13 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False,state_ov
                 missing_before=''.join(active[:start])
                 missing_after=''.join(active[start+length:])
                 skip=len(missing_before)+length+len(missing_after)
-                text=(text[:whitespace_len]+missing_before+opening_run[:length]
-                      +missing_after+text[whitespace_len+length:])
+                text=(text[:opening_start]+missing_before+opening_run[:length]
+                      +missing_after+text[opening_start+length:])
             else:
                 repeat=''.join(active)
-                text=text[:whitespace_len]+repeat+text[whitespace_len:]
+                text=text[:opening_start]+repeat+text[opening_start:]
                 skip=len(repeat)
-        i=whitespace_len+skip
+        i=opening_start+skip
         while i<len(text):
             speech_end=JOB_SPEECH_END_RE.match(text,i) if job_mode and active else None
             if speech_end:
@@ -1153,7 +1233,8 @@ def repeat_open_quotes_at_verse_breaks(spans,active=None,job_mode=False,state_ov
                 j=i+1
                 while j<len(text) and text[j].isspace():j+=1
                 possessive=bool(before and before.isalnum() and
-                                (after.isalnum() or (after.isspace() and j<len(text) and text[j].isalnum())))
+                                (after.isalnum() or (before.lower()=='s' and after.isspace()
+                                 and j<len(text) and text[j].isalnum())))
                 if not possessive:
                     if active[-1]=='“':text=text[:i]+'”'+text[i+1:]
                     active.pop()
@@ -1171,6 +1252,11 @@ def add_note_marker(text,term,ordinal,fallback=True):
             pos=opening.end()
             separator=' ' if pos<len(text) and text[pos].isalnum() else ''
             return text[:pos]+'\ue000'+str(ordinal)+'\ue001'+separator+text[pos:]
+    # Note markers inserted earlier in this pass contain their own digits.
+    # Do not let a later heading such as "Section 1" match the ordinal inside
+    # one of those private marker tokens; keep the masked string the same
+    # length so any match offsets still address the original text.
+    searchable=re.sub(r'\ue000\d+\ue001',lambda marker:' '*len(marker.group()),text)
     gap=r'(?:[^\w]+\w+){0,4}[^\w]+'
     variants=re.split(r'\s*(?:[,;]|\band\b|\bor\b)\s*',term or '',flags=re.IGNORECASE)
     matches=[]
@@ -1181,21 +1267,34 @@ def add_note_marker(text,term,ordinal,fallback=True):
         words.extend(w for w in phrase_words if w.casefold() not in {'a','an','the','of','in','on','for','by','to','and','or','as'})
         if not phrase_words:continue
         pattern=r'\b'+re.escape(phrase_words[0])+r'\b'+''.join(gap+r'\b'+re.escape(w)+r'\b' for w in phrase_words[1:])
-        match=re.search(pattern,text,re.IGNORECASE)
+        match=re.search(pattern,searchable,re.IGNORECASE)
         if match:matches.append(match)
     if not matches:
-        matches=[match for word in words if (match:=re.search(r'\b'+re.escape(word)+r'\b',text,re.IGNORECASE))]
+        matches=[match for word in words if (match:=re.search(r'\b'+re.escape(word)+r'\b',searchable,re.IGNORECASE))]
     match=min(matches,key=lambda item:item.start()) if matches else None
     if not match and not fallback:return None
     pos=match.end() if match else len(text)
-    while pos<len(text) and re.match(r'\w',text[pos:],re.UNICODE):pos+=1
-    if re.match(r"[’']s\b",text[pos:],re.IGNORECASE):pos+=2
-    while pos<len(text) and text[pos] in '.,;:!?…”’\"\')]}':pos+=1
+    while pos<len(searchable) and re.match(r'\w',searchable[pos:],re.UNICODE):pos+=1
+    if re.match(r"[’']s\b",searchable[pos:],re.IGNORECASE):pos+=2
+    while pos<len(searchable) and searchable[pos] in '.,;:!?…”’\"\')]}':pos+=1
     return text[:pos]+'\ue000'+str(ordinal)+'\ue001'+text[pos:]
 
 def note_letter(term):
-    match=re.fullmatch(r'\s*([A-Za-z])\s*',term or '')
+    match=re.fullmatch(r'\s*\[?([A-Za-z])\]?\s*',term or '')
     return match.group(1).lower() if match else None
+
+def strip_literary_edition_markers(book,spans):
+    """Remove bracketed source-edition footnote numbers from literary texts.
+
+    These numbers belong to the cited print/HTML edition and do not refer to
+    notes stored with our translation. Our own literary notes are rendered
+    from their indexed letter or number markers.
+    """
+    cleaned=[list(span) for span in spans]
+    if book in {'Hume Contract','Hume Government','Hume Parliament'}:
+        for span in cleaned:
+            span[2]=re.sub(r'\s*\[(?:\d{1,4})\]', '', span[2])
+    return cleaned
 
 def note_reference_number(term):
     """Read an explicit numeric marker stored as a note heading."""
@@ -1317,6 +1416,20 @@ def raw_verse_segments(raw,initial_chapter=None):
     found=list(marker.finditer(body));segments=[]
     current_chapter=(initial_chapter[0] if isinstance(initial_chapter,tuple) else
                      verse(initial_chapter)[0] if initial_chapter else None)
+    if not found and current_chapter is not None:
+        # Civic documents often mark verses as "Section N." instead of
+        # repeating the book/chapter address. Use those headings to recover
+        # the same raw segment boundaries used by their chapter:section index.
+        section_marker=re.compile(
+            r'(?im)^[ \t]*(?:#{1,6}[ \t]*)?(?:Article[ \t]+[IVXLCDM]+,[ \t]*)?'
+            r'(?:\*\*)?Section[ \t]+(\d+)\.?(?:\*\*)?[ \t]*')
+        sections=list(section_marker.finditer(body))
+        for index,section in enumerate(sections):
+            first=int(section.group(1))
+            stop=sections[index+1].start() if index+1<len(sections) else len(body)
+            segments.append(((current_chapter,first),(current_chapter,first),
+                             body[section.end():stop]))
+        if segments:return segments
     for index,match in enumerate(found):
         chapter=int(match.group(1)) if match.group(1) else current_chapter
         if chapter is None:continue
@@ -1327,10 +1440,28 @@ def raw_verse_segments(raw,initial_chapter=None):
         current_chapter=end_chapter
     return segments
 
+def raw_segments_for_unit(raw,start,end):
+    """Read raw verse segments, including an unlabelled single-verse unit."""
+    segments=raw_verse_segments(raw,start)
+    if segments:return segments
+    first=start if isinstance(start,tuple) else verse(start)
+    last=end if isinstance(end,tuple) else verse(end)
+    if first!=last:return []
+    lines=(raw or '').splitlines(keepends=True)
+    body_end=len(lines)
+    for index,line in enumerate(lines):
+        if (re.match(r'^\s*\*\*Notes?\*\*\s*$',line,re.I)
+                or re.match(r'^\s*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\]|\[[A-Za-z]\])\s+',line)
+                or re.match(r'^\s*\*(?!\*)\S',line)):
+            body_end=index
+            break
+    body=''.join(lines[:body_end]).strip()
+    return [(first,last,body)] if body else []
+
 def editable_spans_from_raw(raw,unit_start,unit_end,book,source_verses):
     """Build display spans from explicitly marked verses in a manual raw edit."""
     first,last=verse(unit_start),verse(unit_end)
-    segments=raw_verse_segments(raw,unit_start)
+    segments=raw_segments_for_unit(raw,unit_start,unit_end)
     if not segments or segments[0][0]!=first or segments[-1][1]!=last:return None
     prepared=[];previous=None
     for start,end,text in segments:
@@ -1343,7 +1474,10 @@ def editable_spans_from_raw(raw,unit_start,unit_end,book,source_verses):
 def restore_raw_note_markers(raw,spans,notes,initial_chapter=None):
     """Restore note references omitted by the verse indexer from edited raw text."""
     if not raw or not spans or not notes:return
-    raw_segments=raw_verse_segments(raw,initial_chapter)
+    span_start=min((verse(span[0]) for span in spans),default=None)
+    span_end=max((verse(span[1]) for span in spans),default=None)
+    raw_segments=(raw_segments_for_unit(raw,span_start,span_end) if span_start and span_end
+                  else raw_verse_segments(raw,initial_chapter))
     if not raw_segments:return
     def place_at(raw_text,marker_position,raw_start,raw_end,note,source_number=None):
         source_visible,_=emphasis_text_map(raw_text[:marker_position])
@@ -1732,6 +1866,13 @@ def coalesce_display_spans(spans,raw=None):
         merged.append((start,end,text))
     return merged
 
+def strip_amendment_section_labels(book,spans):
+    if book!='Amendments':return
+    for span in spans:
+        section=verse(span[0])[1]
+        pattern=r'^\s*(?:\*\*|__)?Section\s+'+str(section)+r'\s*\.(?:\*\*|__)?\s*'
+        span[2]=re.sub(pattern,'',span[2],count=1,flags=re.IGNORECASE)
+
 def extend_literary_span_coverage(spans,unit_start,unit_end,source_refs):
     """Cover source addresses through the next estimated paragraph start."""
     refs=sorted(source_refs)
@@ -1789,13 +1930,13 @@ def resolve_translation_range(book,chapter,start_verse,end,chapter_verses):
 
 READER_CONTENT_GROUPS=(
     ('Torah',('Gen','Exod','Lev','Num','Deut')),
+    ('Writings',('Ps','Prov','Job','Song','Ruth','Lam','Eccl','Esth','Dan','Ezra','Neh','1Chr','2Chr')),
     ('Prophets',('Josh','Judg','1Sam','2Sam','1Kgs','2Kgs','Isa','Jer','Ezek','Hos','Joel',
                 'Amos','Obad','Jonah','Mic','Nah','Hab','Zeph','Hag','Zech','Mal')),
-    ('Writings',('Ps','Prov','Job','Song','Ruth','Lam','Eccl','Esth','Dan','Ezra','Neh','1Chr','2Chr')),
     ('New Testament Documents and Letters',tuple(segmenter.NT)),
-    ('Greek & Civic Works',('Odyssey','AthPol','1 Locke','2 Locke','Declaration',
-                    'Articles','Preamble','Constitution','Amendments',
-                    '1 Rousseau','2 Rousseau','3 Rousseau','4 Rousseau')),
+    ('Arguments',('Iliad','Odyssey','1 Locke','2 Locke','1 Rousseau','2 Rousseau','3 Rousseau','4 Rousseau',
+                  'Hume Contract','Hume Government','Hume Parliament')),
+    ('Charters and Constitutions',('AthPol','Declaration','US Confederation Articles','Preamble','Constitution','Amendments','RI Charter','RI Constitution')),
 )
 
 CLEAR_MODERN_CSS='''
@@ -1826,6 +1967,7 @@ button:hover{background:var(--reader-accent-strong);border-color:var(--reader-ac
 .reader-note-mark{background:transparent;color:var(--reader-accent-strong);border-radius:0;font-weight:600}
 .reader-note-mark:hover{text-decoration:underline;text-decoration-thickness:1px}.reader-note-mark:focus-visible{outline:2px solid var(--reader-focus);outline-offset:2px}
 .reader-personal-note-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-translation-notes-content a{display:inline-block;max-width:100%;overflow-x:auto;white-space:nowrap;vertical-align:bottom}
 .reader-personal-note-reference{color:var(--reader-muted);font-size:.82em;font-weight:600;white-space:nowrap}
 .reader-note-dialog textarea{border-color:var(--reader-border);border-radius:10px;color:var(--reader-ink)}
 @media (orientation:portrait){.reader-grid{gap:10px}.panel[aria-label="Chapter text"]{padding:15px 14px}}
@@ -1853,45 +1995,69 @@ CLEAR_MODERN_CONTROLS_CSS='''
 .reader-note-format-tools button[aria-pressed="true"]{background:var(--reader-accent-soft);border-color:var(--reader-accent);box-shadow:inset 0 0 0 1px var(--reader-accent);color:var(--reader-accent-strong)}
 .reader-header-actions{display:flex;align-items:center;gap:10px}.reader-header-actions>a{font-size:.86em;white-space:nowrap}.reader-menu{position:relative}.reader-menu-toggle{background:transparent;color:var(--reader-ink);border:0;font-size:1.5em;line-height:1;padding:3px 10px}.reader-menu-toggle:hover{background:var(--reader-accent-soft);color:var(--reader-accent-strong)}
 .reader-menu-options{position:absolute;right:0;top:100%;z-index:10;min-width:170px;padding:5px;background:var(--reader-surface);border:1px solid var(--reader-border);border-radius:10px;box-shadow:0 6px 20px #0002}.reader-menu-options[hidden]{display:none}.reader-menu-options button{display:block;width:100%;border:0;background:transparent;color:var(--reader-ink);text-align:left;white-space:nowrap;padding:8px}.reader-menu-options button:hover{background:var(--reader-accent-soft)}.reader-menu-options #reader-notes-sync-status{display:block;padding:2px 8px;max-width:270px;font-size:.78em;line-height:1.35;overflow-wrap:anywhere;color:var(--reader-muted)}
-.reader-notes-list-dialog{width:min(600px,calc(100vw - 32px));max-height:75dvh;overflow:auto;box-sizing:border-box;border:1px solid var(--reader-border);border-radius:14px;padding:16px;background:var(--reader-surface);color:var(--reader-ink);box-shadow:0 18px 60px #0005}.reader-notes-list-dialog::backdrop{background:#17231d88}.reader-notes-list-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong)}.reader-notes-list{margin-top:10px}.reader-notes-list-entry{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 4px;text-align:left;background:transparent;color:var(--reader-ink);border:0;border-bottom:1px solid var(--reader-border);border-radius:0}.reader-notes-list-entry:hover{background:var(--reader-accent-soft)}.reader-notes-list-entry strong{color:var(--reader-accent-strong)}.reader-notes-list-entry span{white-space:pre-wrap;overflow-wrap:anywhere}
+.reader-notes-list-dialog{width:min(600px,calc(100vw - 32px));max-height:75dvh;overflow:auto;box-sizing:border-box;border:1px solid var(--reader-border);border-radius:14px;padding:16px;background:var(--reader-surface);color:var(--reader-ink);box-shadow:0 18px 60px #0005}.reader-notes-list-dialog::backdrop{background:#17231d88}.reader-notes-list-close{background:var(--reader-surface-soft);color:var(--reader-accent-strong)}.reader-notes-list-close:hover,.reader-notes-list-close:focus-visible{background:var(--reader-accent-soft);border-color:var(--reader-focus);color:var(--reader-accent-strong);outline:0}.reader-notes-list-instructions{margin:.45em 0 0;color:var(--reader-muted);font-size:.85em}.reader-notes-list{margin-top:10px}.reader-notes-list-entry{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 4px;text-align:left;background:transparent;color:var(--reader-ink);border:0;border-bottom:1px solid var(--reader-border);border-radius:0}.reader-notes-list-entry:hover{background:var(--reader-accent-soft)}.reader-notes-list-entry strong{color:var(--reader-accent-strong)}.reader-notes-list-entry span{white-space:pre-wrap;overflow-wrap:anywhere}
 @media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder{min-height:30px;padding:3px 6px}}
 .reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{box-sizing:border-box;height:36px;min-height:0;font-family:inherit;font-size:.84em;line-height:1.2}
 .reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button{font-weight:600}
 @media (orientation:portrait){.reader-navigation>a,.reader-navigation>.nav-placeholder,.reader-navigation button,.reader-navigation input{height:32px;font-size:.74em}}
 '''
 
-def reader_contents_markup(db):
+def reader_contents_markup(db,final_only=True):
     """Return Contents navigation for books whose current units are all final."""
-    completed={row[0] for row in db.execute('''SELECT b.book FROM app_books b
+    if final_only:
+        visible={row[0] for row in db.execute('''SELECT b.book FROM app_books b
         WHERE EXISTS (SELECT 1 FROM app_units u WHERE u.book=b.book)
           AND NOT EXISTS (SELECT 1 FROM app_units u WHERE u.book=b.book AND NOT EXISTS (
             SELECT 1 FROM translations t WHERE t.book=u.book AND t.start_verse=u.start
               AND t.end_verse=u.end AND t.status='complete' AND t.final=1))''')}
+    else:
+        visible={row[0] for row in db.execute('SELECT book FROM app_books')}
     groups=[]
     for heading,books in READER_CONTENT_GROUPS:
         items=''.join(
             f'<li><a href="/reader?book={urllib.parse.quote(book)}&chapter=1">'
-            f'{html.escape(BOOK_FULL_NAMES.get(book,book))}</a></li>'
-            for book in books if book in completed)
+            f'{html.escape(BOOK_LIST_NAMES.get(book,BOOK_FULL_NAMES.get(book,book)))}</a></li>'
+            for book in books if book in visible)
         if items:
             groups.append(f'<section><h3>{html.escape(heading)}</h3><ul>{items}</ul></section>')
-    button='<button class="contents-button" id="reader-contents-open" type="button" aria-haspopup="dialog" aria-controls="reader-contents-dialog">Contents</button>'
+    button=''
     dialog=f'''<dialog id="reader-contents-dialog" class="contents-dialog" aria-labelledby="reader-contents-title">
 <header class="contents-heading"><h2 id="reader-contents-title">Contents</h2><button type="button" class="contents-close" aria-label="Close contents">Close</button></header>
 <div class="contents-groups">{''.join(groups)}</div></dialog>'''
     return button,dialog
 
+TRANSLATION_NOTES_TEXT = """\
+This work is an act of devotion. It freely gives scriptures in common, contemporary language to readers.
+
+This work makes use of AI to perform the basic function of translation. Without AI, it would have been impossible for an individual to produce the translation you see here. The translation process is fully auditable, having been developed with fully open-source-ecosystem tools and materials. The project is hosted on GitHub, where you can examine the prompts and code used to produce it.
+
+The conveyance of meaning of the original texts to the contemporary reader is chosen over the preservation of specific traditional, historical, poetic, or legal forms, as without the conveyance of meaning, there is no communication. Translations that emphasize these other things, as well as the original texts themselves, are already accessible elsewhere for those who want them.
+
+There are specific choices made about how to render divine names in this text. The personal name of God is rendered "Yahweh". "Yahweh" is the English rendering of the most widely-accepted pronounciation of the tetragrammaton YHWH. The English tradition of rendering YHWH "LORD" is archaic, and furthermore does not communicate the personal sense of the name. *Adonai* is rendered "Sovereign" and *Elyon* is rendered "Most High" when referring to the divine. *Elohim* and *Eloah* are rendered "God". Similar translation choices are made for the Greek.
+
+The spiritual lineage of this product comes out of the Reformation. However, the purpose here - to enable people to read in their common, contemporary, native language - is an officially sanctioned purpose. It ought to be, therefore, acceptable to both Catholics and Protestants.
+
+Reader site: [https://common-texts-reader.host-opt-1994.workers.dev](https://common-texts-reader.host-opt-1994.workers.dev)
+Email: [host.opt.1994@gmail.com](mailto:host.opt.1994@gmail.com)
+GitHub: [https://github.com/hostopt1994/translation-pipeline](https://github.com/hostopt1994/translation-pipeline)
+
+An Android reader app has also been made. Email if you want to try it, as there is no official Play Store version right now.
+"""
+
 def reader_notes_browser_ui(book):
     """Browse personal notes stored by the reader on this device."""
-    menu='''<div class="reader-menu"><button type="button" class="reader-menu-toggle" aria-label="More options" aria-haspopup="true" aria-expanded="false">⋮</button><div class="reader-menu-options" hidden><button type="button" data-notes-scope="book">Notes - This Book</button><button type="button" data-notes-scope="all">Notes - All</button><button type="button" id="reader-notes-sync">Sync Notes with Google Drive</button><span id="reader-notes-sync-status" aria-live="polite"></span><button type="button" id="reader-about-open">About Common Texts</button></div></div>'''
-    dialog='''<dialog id="reader-notes-list-dialog" class="reader-notes-list-dialog" aria-labelledby="reader-notes-list-title"><header class="reader-note-heading"><h2 id="reader-notes-list-title">Notes</h2><button type="button" class="reader-notes-list-close">Close</button></header><div class="reader-notes-list"></div></dialog>'''
-    dialog+='''<dialog id="reader-about" class="reader-notes-list-dialog"><header class="reader-note-heading"><h2>Common Texts</h2><button type="button" id="reader-about-close">Close</button></header><p>© 2026 Jonathan Rodriguez, Son of God. Reader and project material.</p><p>Original sources include the Open Scriptures Hebrew Bible, SBL Greek New Testament, Robinson–Pierpont Greek New Testament, Perseus Digital Library, Wikisource, Project Gutenberg, and the U.S. National Archives. Sources and their editions have their own terms.</p><p>Perseus Greek texts: <a href="https://github.com/PerseusDL/canonical-greekLit">Perseus Digital Library</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>; source texts were segmented for translation. Please offer corrections to Perseus.</p></dialog>'''
+    menu='''<div class="reader-menu"><button type="button" class="reader-menu-toggle" aria-label="More options" aria-haspopup="true" aria-expanded="false">⋮</button><div class="reader-menu-options" hidden><button type="button" id="reader-contents-open">Contents</button><button type="button" data-notes-scope="book">Notes - This Book</button><button type="button" data-notes-scope="all">Notes - All</button><button type="button" id="reader-notes-sync">Sync Notes with Google Drive</button><span id="reader-notes-sync-status" aria-live="polite"></span><button type="button" id="reader-translation-notes-open">Translation Notes</button><button type="button" id="reader-about-open">About Common Texts</button></div></div>'''
+    dialog='''<dialog id="reader-notes-list-dialog" class="reader-notes-list-dialog" aria-labelledby="reader-notes-list-title"><header class="reader-note-heading"><h2 id="reader-notes-list-title">Notes</h2><button type="button" class="reader-notes-list-close">Close</button></header><p class="reader-notes-list-instructions">(Click on verse/paragraph numbers to add notes.)</p><div class="reader-notes-list"></div></dialog>'''
+    dialog+='''<dialog id="reader-about" class="reader-notes-list-dialog"><header class="reader-note-heading"><h2>Common Texts</h2><button type="button" id="reader-about-close">Close</button></header><p>© 2027 Jonathan Rodriguez, Son of God.</p><p><strong>Project source code:</strong> Licensed under the <a href="https://opensource.org/license/mit/">MIT License</a>. You may use, copy, modify, publish, distribute, sublicense, and sell copies of the code, provided you include the copyright and permission notice with copies or substantial portions. The code is provided without warranty.</p><p><strong>Original translations and built-in explanatory notes:</strong> Licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)</a>. You may share and adapt them, including commercially, if you credit Jonathan Rodriguez, Son of God, link to the license, identify changes, and license adaptations under CC BY-SA 4.0 or a compatible license.</p><p>These grants cover only material Common Texts can license. They do not relicense public-domain works, third-party source editions, third-party code, or other material carrying separate notices; preserve each source’s own attribution and license terms. User-created personal notes are not part of the built-in translation and note license.</p><p>This corpus includes Scripture, Homer’s <em>Iliad</em> and <em>Odyssey</em>, Aristotle’s <em>Constitution of the Athenians</em>, political works by Locke, Rousseau, and Hume, and civic documents from the United States and Rhode Island.</p><p>Source editions include the <a href="https://github.com/openscriptures/morphhb">Open Scriptures Hebrew Bible</a>, <a href="https://sblgnt.com/">SBL Greek New Testament</a>, <a href="https://github.com/byztxt/ByzantineTextform">Robinson–Pierpont Greek New Testament</a>, <a href="https://github.com/PerseusDL/canonical-greekLit">Perseus Digital Library</a>, <a href="https://wikisource.org/">Wikisource</a>, <a href="https://www.gutenberg.org/">Project Gutenberg</a>, and the <a href="https://www.archives.gov/">U.S. National Archives</a>. Perseus Greek texts are CC BY-SA 4.0: credit Perseus and the edition, link to the source repository, and offer corrections to Perseus. Other editions have their own attribution and license requirements.</p></dialog>'''
+    dialog+=f'''<dialog id="reader-translation-notes" class="reader-notes-list-dialog" aria-labelledby="reader-translation-notes-title"><header class="reader-note-heading"><h2 id="reader-translation-notes-title">Translation Notes</h2><button type="button" id="reader-translation-notes-close" class="reader-notes-list-close">Close</button></header><div class="reader-translation-notes-content">{markdown_html(TRANSLATION_NOTES_TEXT)}</div></dialog>'''
     script=r'''(()=>{
  const currentBook=__BOOK__,bookNames=__NAMES__,bookOrder=__ORDER__;
  const menu=document.querySelector('.reader-menu'),toggle=menu.querySelector('.reader-menu-toggle'),options=menu.querySelector('.reader-menu-options');
  const syncButton=document.getElementById('reader-notes-sync'),syncStatus=document.getElementById('reader-notes-sync-status');
  const dialog=document.getElementById('reader-notes-list-dialog'),title=document.getElementById('reader-notes-list-title'),list=dialog.querySelector('.reader-notes-list');
  function closeMenu(){options.hidden=true;toggle.setAttribute('aria-expanded','false');}
+ const contents=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>{closeMenu();contents.showModal();});contents.querySelector('.contents-close').addEventListener('click',()=>contents.close());contents.addEventListener('click',event=>{if(event.target===contents)contents.close();});
+ const translationNotes=document.getElementById('reader-translation-notes');document.getElementById('reader-translation-notes-open').addEventListener('click',()=>{closeMenu();translationNotes.showModal();});document.getElementById('reader-translation-notes-close').addEventListener('click',()=>translationNotes.close());translationNotes.addEventListener('click',event=>{if(event.target===translationNotes)translationNotes.close();});
  const about=document.getElementById('reader-about');document.getElementById('reader-about-open').addEventListener('click',()=>{closeMenu();about.showModal();});document.getElementById('reader-about-close').addEventListener('click',()=>about.close());
  toggle.addEventListener('click',()=>{options.hidden=!options.hidden;toggle.setAttribute('aria-expanded',String(!options.hidden));});
  document.addEventListener('click',event=>{if(!menu.contains(event.target))closeMenu();});
@@ -2353,13 +2519,15 @@ def collect_validation_findings(db,translation_id,raw,source_counts=None,lang='h
     failures={key:[] for key in VALIDATION_CHECKS}
     spans=db.execute('''SELECT start_verse,end_verse,translated_text FROM spans
         WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall()
-    unit=db.execute('SELECT start_verse FROM translations WHERE id=?',(translation_id,)).fetchone()
+    unit=db.execute('SELECT start_verse,end_verse FROM translations WHERE id=?',(translation_id,)).fetchone()
     notes=group_anchored_notes(db.execute('''SELECT ordinal,start_verse,end_verse,term,note FROM notes
         WHERE translation_id=? ORDER BY ordinal''',(translation_id,)).fetchall())
-    raw_segments=raw_verse_segments(raw or '',unit[0] if unit else None)
+    raw_segments=(raw_segments_for_unit(raw or '',unit[0],unit[1]) if unit else [])
     anchored_notes={note['ordinal']:note_has_raw_text_anchor(note,raw_segments) for note in notes}
     indexed_spans=[(start,end,text) for start,end,text in spans]
     display_spans=split_spans_by_raw_verses(raw or '',indexed_spans)
+    book_row=db.execute('SELECT book FROM translations WHERE id=?',(translation_id,)).fetchone()
+    if book_row:display_spans=strip_literary_edition_markers(book_row[0],display_spans)
     restore_note_emphasis(raw or '',notes)
     start=unit[0] if unit else (display_spans[0][0] if display_spans else None)
     preamble=extract_preverse_text(raw or '',start,display_spans) if start else ''
@@ -2662,8 +2830,10 @@ def validation_chunk_page(translation_id,fragment=False):
     notes=group_anchored_notes(note_rows)
     preamble=extract_preverse_text(raw or '',start,spans)
     spans=split_spans_by_raw_verses(raw or '',spans)
+    spans=strip_literary_edition_markers(book,spans)
     restore_note_emphasis(raw or '',notes)
     display_spans,positions,display_preamble=prepare_note_markers(spans,notes,preamble,start,raw=raw or '')
+    strip_amendment_section_labels(book,display_spans)
     apply_quote_boundary_overrides(book,display_spans)
     quote_state=(job_quote_state_before(db,verse(start)) if book=='Job' else [])
     dan_state,dan_state_overrides=(dan_quote_context(start,display_spans) if book=='Dan' else (None,None))
@@ -2681,7 +2851,7 @@ def validation_chunk_page(translation_id,fragment=False):
     footnotes={}
     for number,note in enumerate(notes,1):
         entry=(f'chunk-footnote-{tid}-{note["ordinal"]}',f'chunk-footnote-ref-{tid}-{note["ordinal"]}',number,note['ordinal'])
-        footnotes[note['ordinal']]=entry
+        for source_ordinal in note['ordinals']:footnotes[source_ordinal]=entry
         if letter:=note_letter(note['term']):footnotes[f'letter:{letter}']=entry
     refs={}
     preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=refs,
@@ -2692,7 +2862,8 @@ def validation_chunk_page(translation_id,fragment=False):
         verse_html.append(f'<div class="verse-row">{markdown_html(span[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=refs,allow_bold=False,allow_italic=False)}</div>')
     note_html=''.join(render_note(i+1,note['term'],note['note'],
                       f'chunk-footnote-{tid}-{note["ordinal"]}',
-                      f'chunk-footnote-ref-{tid}-{note["ordinal"]}')
+                      f'chunk-footnote-ref-{tid}-{note["ordinal"]}',note.get('display_note'),
+                      footnotes=footnotes,ref_counts=refs)
                       for i,note in enumerate(notes))
     ch1,v1=verse(start);ch2,v2=verse(end)
     label=f'{BOOK_FULL_NAMES.get(book,book)} {ch1}:{v1}'
@@ -2732,7 +2903,7 @@ def page(book='Gen',ref='',message=''):
 body{{font:17px/1.55 system-ui,sans-serif;max-width:850px;margin:36px auto;padding:0 18px;background:#f7f6f0;color:#242820}}
 h1{{color:#294737}}form,.card{{background:white;border:1px solid #dddccf;border-radius:14px;padding:18px;margin:16px 0}}.chunk-header{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.chunk-header h2{{margin:0}}.chunk-actions{{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}}.chunk-action{{padding:0;margin:0;border:0;background:transparent;flex:0 0 auto}}.chunk-action button,.raw-toggle,.index-toggle,.validation-toggle{{font-size:.8em;padding:6px 10px}}.raw-panel h3,.index-panel h3,.validation-panel h3{{font-size:1em;margin:.8em 0 .35em}}.raw-panel[hidden],.index-panel[hidden],.validation-panel[hidden]{{display:none}}.index-panel,.validation-panel{{margin-top:12px;padding:12px;background:#f7f6f0;border-radius:8px}}.index-panel h4{{font-size:.9em;margin:.8em 0 .25em}}.index-panel ol{{margin:.2em 0;padding-left:24px}}.indexing-data{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.2em 0 .5em;font: .82em/1.4 ui-monospace,monospace}}.validation-panel>p{{margin:.2em 0 .6em;font-size:.86em;color:#555}}.validation-table-wrap{{overflow-x:auto}}.validation-table{{border-collapse:collapse;width:100%;font-size:.84em}}.validation-table th,.validation-table td{{padding:5px 8px;border-bottom:1px solid #dddccf;text-align:left;vertical-align:top}}.validation-table th:nth-child(2),.validation-table th:nth-child(3),.validation-table th:nth-child(4),.validation-table td:nth-child(2),.validation-table td:nth-child(3),.validation-table td:nth-child(4){{text-align:center;width:1%}}
 label{{display:block;margin:8px 0}}input,select,button{{font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px}}
-button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
+button{{background:#294737;color:white;cursor:pointer}}.muted{{color:#666;font-size:.9em}}.verse-ref{{color:#294737;font-size:.8em;font-weight:700;margin-right:.45em;vertical-align:super}}.verse-row p{{margin:0 0 8px}}.notes-title{{border-top:1px solid #dddccf;padding-top:12px}}.footnotes{{padding-left:0}}.footnote{{padding:4px 0}}.footnote p{{margin:.15em 0}}.footnote:target{{background:#f2f5ef}}blockquote{{border-left:3px solid #91a988;padding-left:12px;color:#666;margin-left:8px}}code{{font-family:monospace;background:#eee;padding:1px 4px}}
 .raw-translation{{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32em;overflow:auto;padding:12px;background:#f7f6f0;border-radius:8px;font: .88em/1.45 ui-monospace,monospace}}.unit-heading{{margin:0 0 .55em;padding:0 0 .35em;border-bottom:1px solid #dddccf}}.unit-heading p{{margin:0 0 .35em}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}
 </style><h1>Common Texts · Translation</h1><p class="muted">Sign in with ChatGPT to use your plan. Complete original-language translation units are kept intact.</p>
 <p><a href="/">Reader</a> · <a href="/validation">Validation</a></p>
@@ -2773,17 +2944,42 @@ document.querySelectorAll('.index-toggle').forEach(button=>button.addEventListen
 </script>'''
     return content
 
-def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,show_translation_link=True):
-    units,tsv,lang=corpus_for(book)
-    refs=[]
-    with tsv.open(encoding='utf-8',newline='') as f:
-        for row in csv.DictReader(f,delimiter='\t'):
-            refs.append(verse(row['ref']))
+LOCKE_CHAPTER_TITLES={
+    '1 Locke':('Introduction','Paternal and Royal Power',
+        'Adam’s Claim to Sovereignty by Creation',
+        'Adam’s Claim to Sovereignty by God’s Gift',
+        'Adam’s Claim to Sovereignty through Eve’s Subjection',
+        'Adam’s Claim to Sovereignty by Fatherhood',
+        'Fatherhood and Property as Sources of Sovereignty',
+        'The Transfer of Adam’s Sovereign Monarchical Power',
+        'Monarchy by Inheritance from Adam',
+        'The Heir to Adam’s Monarchical Power','Who Is the Heir?'),
+    '2 Locke':('The Origin, Extent, and Purpose of Civil Government',
+        'The State of Nature','The State of War','Slavery','Property',
+        'Father’s Power','Political or Civil Society',
+        'The Beginning of Political Societies',
+        'The Purposes of Political Society and Government',
+        'Forms of Political Community','The Extent of Legislative Power',
+        'The Legislative, Executive, and Federative Powers',
+        'The Subordination of the Powers of the Commonwealth',
+        'Prerogative','Paternal, Political, and Despotic Power',
+        'Conquest','Usurpation','Tyranny','How Government Is Dissolved'),
+}
+
+def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,show_translation_link=True,export_context=None):
+    if export_context is None:
+        units,tsv,lang=corpus_for(book)
+        refs=[]
+        with tsv.open(encoding='utf-8',newline='') as f:
+            for row in csv.DictReader(f,delimiter='\t'):
+                refs.append(verse(row['ref']))
+    else:
+        refs=export_context['refs']
     available_refs=set(refs)
     chapters=sorted({r[0] for r in refs})
     if chapter not in chapters:raise ValueError(f'{book} has no chapter {chapter}.')
-    db=db_open();segments=[];notes=[];covered=[]
-    latest=db.execute('''SELECT MAX(id),start_verse,end_verse FROM translations
+    db=export_context['db'] if export_context is not None else db_open();segments=[];notes=[];covered=[]
+    latest=export_context['latest'] if export_context is not None else db.execute('''SELECT MAX(id),start_verse,end_verse FROM translations
         WHERE book=? AND status='complete' GROUP BY start_verse,end_verse ORDER BY start_verse''',(book,)).fetchall()
     lo,hi=(chapter,1),(chapter,10**6)
     chapter_units=[];literary_labels={};literary_display_starts={};literary_note_ends={}
@@ -2793,6 +2989,7 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
         spans=coalesce_display_spans(db.execute('SELECT start_verse,end_verse,translated_text FROM spans WHERE translation_id=? ORDER BY ordinal',(tid,)).fetchall(),raw)
         preamble=extract_preverse_text(raw,start,spans)
         spans=split_spans_by_raw_verses(raw,spans)
+        spans=strip_literary_edition_markers(book,spans)
         if book in translator.LITERARY_SOURCES:
             literary_labels[tid]={first:last for first,last,_ in raw_verse_segments(raw,start)}
             original_starts=[verse(span[0]) for span in spans]
@@ -2817,6 +3014,7 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     for unit_index,(tid,spans,selected_notes,preamble,unit_start,raw) in enumerate(chapter_units):
         display_spans,positions,display_preamble=prepare_note_markers(
             spans,selected_notes,preamble,unit_start,raw=raw)
+        strip_amendment_section_labels(book,display_spans)
         for n in selected_notes:
             position=positions[n['ordinal']]
             marker_positions[(tid,n['ordinal'])]=(position[0],unit_index,position[1],position[2])
@@ -2858,15 +3056,19 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     display_numbers={}
     for i,(_,_,tid,n) in enumerate(chapter_notes,1):
         for ordinal in n['ordinals']:display_numbers[(tid,ordinal)]=i
+    chapter_footnotes={}
+    for _,_,tid,n in chapter_notes:
+        footnote_map=chapter_footnotes.setdefault(tid,{})
+        ordinal=n['ordinal']
+        entry=(f'reader-note-{tid}-{ordinal}',f'reader-note-ref-{tid}-{ordinal}',
+               display_numbers[(tid,ordinal)],ordinal)
+        for source_ordinal in n['ordinals']:footnote_map[source_ordinal]=entry
+        if letter:=note_letter(n['term']):footnote_map[f'letter:{letter}']=entry
+    chapter_ref_counts={}
     last_rendered_address=None
     for tid,spans,selected_notes,display_spans,display_preamble,unit_start in prepared_units:
-        footnote_map={}
-        for n in selected_notes:
-            ordinal=n['ordinal']
-            entry=(f'reader-note-{tid}-{ordinal}',f'reader-note-ref-{tid}-{ordinal}',display_numbers[(tid,ordinal)],ordinal)
-            for source_ordinal in n['ordinals']:footnote_map[source_ordinal]=entry
-            if letter:=note_letter(n['term']):footnote_map[f'letter:{letter}']=entry
-        counts={}
+        footnote_map=chapter_footnotes.get(tid,{})
+        counts=chapter_ref_counts
         if display_preamble:
             address=verse(unit_start)
             segments.append((address,f'<div class="unit-heading" data-verse="{address[0]}:{address[1]}">{markdown_html(display_preamble,footnotes=footnote_map,ref_counts=counts,allow_bold=False,allow_italic=False)}</div>'))
@@ -2892,7 +3094,9 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     for (anchor,_,tid,n) in chapter_notes:
         ordinal=n['ordinal'];num=display_numbers[(tid,ordinal)]
         target=f'reader-note-{tid}-{ordinal}';refid=f'reader-note-ref-{tid}-{ordinal}'
-        notes.append(render_note(num,n['term'],n['note'],target,refid).replace('class="footnote"',f'class="footnote" data-verse="{anchor[0]}:{anchor[1]}"',1))
+        notes.append(render_note(num,n['term'],n['note'],target,refid,n.get('display_note'),
+                                 footnotes=chapter_footnotes.get(tid,{}),ref_counts=chapter_ref_counts)
+                      .replace('class="footnote"',f'class="footnote" data-verse="{anchor[0]}:{anchor[1]}"',1))
     alias_covered={source for source,target in translator.SOURCE_VERSE_ALIASES.get(book,{}).items()
                    if source[0]==chapter and any(
                        verse(span[0])<=target<=verse(span[1])
@@ -2903,6 +3107,9 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
         label=html.escape(str(v))
         segments.append(((chapter,v),f'<div class="verse-row unavailable" data-verse="{chapter}:{v}" data-end-verse="{chapter}:{v}"><sup class="verse-ref">{label}</sup> <span class="muted">Translation not available yet.</span></div>'))
     segments.sort(key=lambda item:item[0])
+    titles=LOCKE_CHAPTER_TITLES.get(book,())
+    if 1<=chapter<=len(titles):
+        segments.insert(0,((chapter,0),f'<h2 class="unit-heading">{chapter}. {html.escape(titles[chapter-1])}</h2>'))
     if book=='Ps' and chapter==119:
         alphabet=(('א','Aleph'),('ב','Bet'),('ג','Gimel'),('ד','Dalet'),('ה','He'),('ו','Vav'),
                   ('ז','Zayin'),('ח','Het'),('ט','Tet'),('י','Yod'),('כ','Kaf'),('ל','Lamed'),
@@ -2921,7 +3128,8 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
     reference_value=reference_value or f'{BOOK_FULL_NAMES[book] if book in ("1 Locke","2 Locke") else book} {chapter}'
     book_title=BOOK_FULL_NAMES.get(book,book)
     translation_link='<a href="/translation">Translation service</a>' if show_translation_link else ''
-    contents_button,contents_dialog=reader_contents_markup(db)
+    contents_button,contents_dialog=(export_context['contents'] if export_context is not None
+                                     else reader_contents_markup(db,final_only=not show_translation_link))
     personal_notes_markup,personal_notes_script=reader_note_ui(book,chapter)
     notes_menu,notes_list_dialog,notes_list_script=reader_notes_browser_ui(book)
     notes_sync_script=reader_notes_sync_script()
@@ -2931,27 +3139,27 @@ body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc
 h1,h2,h3{{color:#294737}}.bar,.nav{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}
 form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}}select,button{{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}}
 button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.reader-header h1{{font-size:2em;line-height:1.15;margin:0}}.reader-header>a{{font-size:.86em;white-space:nowrap}}
-.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
+.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
 .reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.84em;white-space:nowrap;text-decoration:none}}.reader-navigation .nav-placeholder{{opacity:.38;cursor:default}}
 .reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
 .reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}
 .reader-navigation .contents-button{{background:#fff;color:#294737}}.contents-dialog{{position:fixed;inset-block:calc(var(--reader-top-gap,env(safe-area-inset-top,0px)) + 12px) calc(var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) + 12px);inset-inline:0;margin:auto;width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - var(--reader-top-gap,env(safe-area-inset-top,0px)) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 24px);box-sizing:border-box;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}
 .contents-dialog::backdrop{{background:#17231dcc}}.contents-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.contents-heading h2{{margin:0;color:#294737}}
-.contents-heading .contents-close{{background:#f7f6f0;color:#294737}}.contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}
+.contents-heading .contents-close{{background:#f7f6f0;color:#294737}}.contents-groups{{columns:2;column-gap:24px;margin-top:12px}}.contents-groups section{{display:inline-block;width:100%;break-inside:avoid;margin-bottom:12px}}
 .contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;columns:2;column-gap:12px}}.contents-groups li{{break-inside:avoid;margin-bottom:3px}}
 .contents-groups a{{color:#294737;text-decoration:none}}.contents-groups a:hover{{text-decoration:underline}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
 .panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.unit-heading{{margin:0 0 .35em}}.unit-heading p{{margin:0}}.unit-heading strong{{font-style:italic;font-weight:400}}.unit-heading sup,.unit-heading sup a,.verse-row sup:not(.verse-ref),.verse-row sup:not(.verse-ref) a{{font-weight:400}}.footnote-ref,.footnote-ref a{{font-style:normal;font-weight:400;white-space:nowrap}}.verse-row{{scroll-margin-top:8px}}.verse-row p{{display:inline;margin:0}}.verse-row p+p{{display:block;margin-top:.35em}}.verse-ref{{color:#294737;font-size:.7em;font-weight:700;vertical-align:super;margin-right:.35em;cursor:pointer;border-radius:2px}}.verse-ref[role="button"]:hover,.verse-ref[role="button"]:focus-visible{{background:#e7eee6;outline:2px solid #91a988;outline-offset:2px}}
 @media (min-width:768px) and (pointer:fine){{.panel[aria-label="Chapter text"]{{font-size:16px}}}}
 .psalm-stanza{{display:flex;align-items:baseline;gap:.65em;margin:1rem 0 .35rem;padding:.35rem .55rem;border-block:1px solid #dddccf;background:#f7f6f0;color:#294737;font-size:1em;line-height:1.3}}.psalm-stanza span[lang="he"]{{font-size:1.3em;font-weight:700}}
-.reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote:last-child{{border-bottom:0;padding-bottom:0}}.footnote p{{margin:.2em 0}}.footnote:last-child p:last-child{{margin-bottom:0}}.footnote strong em,.footnote em strong{{font-style:normal}}.footnote:target{{background:#f2f5ef}}
+.reader-notes{{scroll-behavior:smooth}}.footnote{{padding:8px 0;border-bottom:1px solid #eee;scroll-margin-top:8px;font-size:.88em;line-height:1.5}}.footnote:last-child{{border-bottom:0;padding-bottom:0}}.footnote p{{margin:.2em 0}}.footnote:last-child p:last-child{{margin-bottom:0}}.footnote:target{{background:#f2f5ef}}
 .verse-row,.unit-heading,.footnote{{user-select:text;-webkit-user-select:text}}
 .reader-note-mark{{display:inline;vertical-align:super;position:relative;z-index:1;border:0;border-radius:0;padding:0;margin:0 0 0 .12em;background:transparent;color:#125f5b;font-size:.78em;font-weight:600;line-height:0;cursor:pointer}}
 .reader-note-dialog{{position:fixed;inset: max(18px,env(safe-area-inset-top,0px)) 0 auto;margin:0 auto;width:min(560px,calc(100vw - 32px));max-height:48dvh;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:16px;background:#fff;color:#242820;box-shadow:0 18px 60px #0005}}
 .reader-note-dialog::backdrop{{background:#17231d88}}.reader-note-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.reader-note-heading h2{{font-size:1.15em;margin:0;color:#294737}}.reader-note-close{{background:#f7f6f0;color:#294737;padding:5px 9px}}
 .reader-note-dialog textarea{{display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:25dvh;margin:12px 0;resize:vertical;font:inherit;padding:9px;border:1px solid #aaa;border-radius:8px;background:#fff;color:#242820}}
 .reader-note-display{{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}}.reader-note-actions{{display:flex;gap:8px;flex-wrap:wrap}}.reader-note-actions button{{padding:6px 10px;font-size:.86em}}.reader-note-actions #reader-note-delete{{background:#7b3d36}}
-@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation a,.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.contents-groups{{columns:1}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
 {CLEAR_MODERN_CSS}{CLEAR_MODERN_CONTROLS_CSS}</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><div class="reader-header-actions">{translation_link}{notes_menu}</div></header>
 <form class="nav reader-navigation" method="get" action="/reader">{prev}<div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{html.escape(reference_value,quote=True)}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{contents_button}{nxt}</form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text">{''.join(item[1] for item in segments) or '<p>No translation is available yet.</p>'}</section>
@@ -2961,10 +3169,6 @@ button{{background:#294737;color:white}}.reader-header{{flex:0 0 auto;gap:8px}}.
  const reading=document.querySelector('[aria-label="Chapter text"]');
  const referenceInput=document.querySelector('.reader-reference-entry input');
  referenceInput.addEventListener('focus',()=>referenceInput.select());
- const contentsDialog=document.getElementById('reader-contents-dialog');
- document.getElementById('reader-contents-open').addEventListener('click',()=>contentsDialog.showModal());
- contentsDialog.querySelector('.contents-close').addEventListener('click',()=>contentsDialog.close());
- contentsDialog.addEventListener('click',event=>{{if(event.target===contentsDialog)contentsDialog.close();}});
  const notePane=document.querySelector('.reader-notes');
  const verses=[...reading.querySelectorAll('.verse-row[data-verse]')];
  const initialVerse={initial_verse if initial_verse is not None else 'null'};
@@ -3001,19 +3205,19 @@ body{{font:18px/1.65 system-ui,sans-serif;max-width:1200px;margin:24px auto calc
 h1{{color:#294737}}.bar,.nav{{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}}
 form,.panel{{background:#fff;border:1px solid #dddccf;border-radius:14px;padding:16px}}input,button{{font:inherit;padding:8px;border:1px solid #aaa;border-radius:8px}}
 button{{background:#294737;color:white;cursor:pointer}}.reader-header{{flex:0 0 auto;gap:8px}}.reader-header h1{{font-size:2em;line-height:1.15;margin:0}}.reader-header>a{{font-size:.86em;white-space:nowrap}}
-.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
+.reader-navigation{{display:grid;flex:0 0 auto;grid-template-columns:auto minmax(0,24ch) auto;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;border-radius:0;background:transparent}}
 .reader-navigation .nav-placeholder{{font-size:.84em;white-space:nowrap;opacity:.38;cursor:default}}.reader-reference-entry{{display:flex;align-items:center;gap:4px;min-width:0;width:100%}}
 .reader-navigation input{{flex:1;width:0;min-width:0;padding:5px 8px;font-size:.84em;background:#fff}}.reader-navigation button{{flex:0 0 auto;padding:5px 9px;font-size:.84em}}.reader-navigation .contents-button{{background:#fff;color:#294737}}
 .contents-dialog{{position:fixed;inset-block:calc(var(--reader-top-gap,env(safe-area-inset-top,0px)) + 12px) calc(var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) + 12px);inset-inline:0;margin:auto;width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - var(--reader-top-gap,env(safe-area-inset-top,0px)) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 24px);box-sizing:border-box;overflow:auto;border:1px solid #c9c8bb;border-radius:14px;padding:18px 20px;background:#fff;color:#242820;box-shadow:0 18px 60px #0004}}.contents-dialog::backdrop{{background:#17231dcc}}
 .contents-heading{{display:flex;align-items:center;justify-content:space-between;gap:12px}}.contents-heading h2{{margin:0;color:#294737}}.contents-heading .contents-close{{background:#f7f6f0;color:#294737}}
-.contents-groups{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:12px}}.contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;columns:2;column-gap:12px}}.contents-groups li{{break-inside:avoid;margin-bottom:3px}}.contents-groups a{{color:#294737;text-decoration:none}}
+.contents-groups{{columns:2;column-gap:24px;margin-top:12px}}.contents-groups section{{display:inline-block;width:100%;break-inside:avoid;margin-bottom:12px}}.contents-groups h3{{font-size:1em;margin:.3em 0}}.contents-groups ul{{list-style:none;margin:0;padding:0;columns:2;column-gap:12px}}.contents-groups li{{break-inside:avoid;margin-bottom:3px}}.contents-groups a{{color:#294737;text-decoration:none}}
 .reader-grid{{display:grid;flex:1 1 auto;min-height:0;height:auto;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);grid-template-rows:minmax(0,1fr);gap:18px;margin-top:10px;align-items:stretch;overflow:hidden}}
 .panel{{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}}.reader-error{{padding:14px 16px;border:1px solid #c9b9a5;border-radius:12px;background:#fff}}.reader-error p{{margin:0}}
-@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.contents-groups{{grid-template-columns:minmax(0,1fr)}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
+@media (orientation:portrait){{body{{--reader-top-gap:max(28px,env(safe-area-inset-top,0px));font-size:17px;margin:var(--reader-top-gap) auto calc(12px + var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)));height:calc(100vh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px);height:calc(100dvh - var(--reader-top-gap) - var(--reader-bottom-gap,env(safe-area-inset-bottom,0px)) - 12px)}}.reader-navigation{{gap:5px}}.reader-navigation .nav-placeholder{{font-size:.74em}}.reader-navigation input{{font-size:.78em;padding:5px}}.reader-navigation button{{font-size:.78em;padding:5px 7px}}.contents-groups{{columns:1}}.reader-grid{{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.55fr);gap:10px}}}}
 {CLEAR_MODERN_CSS}{CLEAR_MODERN_CONTROLS_CSS}</style><header class="bar reader-header"><h1>{html.escape(book_title)} {chapter}</h1><div class="reader-header-actions"><a href="/translation">Translation service</a>{notes_menu}</div></header>
 <form class="nav reader-navigation" method="get" action="/reader"><span class="nav-placeholder" aria-disabled="true">← Previous</span><div class="reader-reference-entry"><input type="text" name="ref" aria-label="Passage reference" value="{safe_reference}" placeholder="Gen 1 1-5 · Ps 22-23 · Phil 4:1-5:1" required><button type="submit">Go</button></div>{contents_button}<span class="nav-placeholder" aria-disabled="true">Next →</span></form>
 <main class="reader-grid"><section class="panel" aria-label="Chapter text"><div class="reader-error" role="alert"><p>{safe_message}</p></div></section><aside class="panel reader-notes" aria-label="Notes"></aside></main>{contents_dialog}{notes_list_dialog}
-<script>const d=document.getElementById('reader-contents-dialog');document.getElementById('reader-contents-open').addEventListener('click',()=>d.showModal());d.querySelector('.contents-close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{{if(e.target===d)d.close()}});</script><script>{notes_sync_script}</script><script>{notes_list_script}</script>'''
+<script>{notes_sync_script}</script><script>{notes_list_script}</script>'''
 
 class Handler(BaseHTTPRequestHandler):
     @close_request_databases
@@ -3258,9 +3462,11 @@ class Handler(BaseHTTPRequestHandler):
                 notes=group_anchored_notes(indexed_note_rows)
                 preamble=extract_preverse_text(raw,r[1],spans)
                 spans=split_spans_by_raw_verses(raw,spans)
+                spans=strip_literary_edition_markers(book,spans)
                 restore_note_emphasis(raw,notes)
                 display_spans,positions,display_preamble=prepare_note_markers(
                     spans,notes,preamble,r[1],raw=raw)
+                strip_amendment_section_labels(book,display_spans)
                 apply_quote_boundary_overrides(book,display_spans)
                 dan_state,dan_state_overrides=(dan_quote_context(r[1],display_spans) if book=='Dan' else (None,None))
                 if dan_state is not None:quote_state=dan_state
@@ -3279,7 +3485,7 @@ class Handler(BaseHTTPRequestHandler):
                 for display,n in enumerate(notes,1):
                     ordinal=n['ordinal']
                     entry=(f'footnote-{tid}-{ordinal}',f'footnote-ref-{tid}-{ordinal}',display,ordinal)
-                    footnotes[ordinal]=entry
+                    for source_ordinal in n['ordinals']:footnotes[source_ordinal]=entry
                     if letter:=note_letter(n['term']):footnotes[f'letter:{letter}']=entry
                 ref_counts={}
                 preamble_html=markdown_html(display_preamble,footnotes=footnotes,ref_counts=ref_counts,allow_bold=False,allow_italic=False) if display_preamble else ''
@@ -3287,7 +3493,7 @@ class Handler(BaseHTTPRequestHandler):
                 for i,s in enumerate(display_spans):
                     label=display_verse_label(s[0],s[1],verse(r[1])[0])
                     verse_parts.append(f'<div class="verse-row">{markdown_html(s[2],prefix=f"<sup class=\"verse-ref\">{html.escape(label)}</sup> ",footnotes=footnotes,ref_counts=ref_counts,allow_bold=False,allow_italic=False)}</div>')
-                note_items=''.join(render_note(i+1,n['term'],n['note'],f'footnote-{tid}-{n["ordinal"]}',f'footnote-ref-{tid}-{n["ordinal"]}') for i,n in enumerate(notes))
+                note_items=''.join(render_note(i+1,n['term'],n['note'],f'footnote-{tid}-{n["ordinal"]}',f'footnote-ref-{tid}-{n["ordinal"]}',n.get('display_note'),footnotes=footnotes,ref_counts=ref_counts) for i,n in enumerate(notes))
                 heading=translation_chunk_heading(book,r[1],r[2],r[5])
                 action=requery_form(book,r[1],r[2],ref)
                 reindex=reindex_form(book,r[1],r[2],ref)

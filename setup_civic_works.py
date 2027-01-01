@@ -218,6 +218,10 @@ def articles_of_confederation():
         if text == 'Transcript':
             active = True
             continue
+        if active and text.startswith((
+                'This page was last reviewed', 'Contact Us · Accessibility ·',
+                'The U.S. National Archives and Records Administration')):
+            break
         if active and node.name == 'p' and text:
             paragraphs.append(text)
     result = OrderedDict()
@@ -291,6 +295,60 @@ def amendments():
     return result
 
 
+def rhode_island_charter():
+    body=html_body(ROOT/'rhode-island-charter.html').select_one('.mw-parser-output')
+    paragraphs=[clean(p.get_text(' ')) for p in body.find_all('p')]
+    start=next(i for i,p in enumerate(paragraphs) if p.startswith('Charles the Second'))
+    end=next(i for i,p in enumerate(paragraphs[start:],start) if p.startswith('By the King:'))
+    texts=[p for p in paragraphs[start:end+2] if p]
+    if len(texts)<10:raise ValueError('Incomplete Rhode Island charter')
+    return OrderedDict(((1,i),text) for i,text in enumerate(texts,1))
+
+def rhode_island_constitution():
+    body=html_body(ROOT/'rhode-island-constitution-1842.html').select_one('.mw-parser-output')
+    result=OrderedDict();chapter=None;section=None;opening=[]
+    for node in body.find_all('p'):
+        text=clean(node.get_text(' '))
+        if text.startswith('We, the people of the State of Rhode Island'):opening.append(text);continue
+        if text.startswith('Done in convention,'):break
+        article=re.match(r'^Article\s+([IVX]+)\s+of\b|^Article\s+([IVX]+)\s+declaration\b',text,re.I)
+        if article:
+            if chapter is not None and section is None and opening:
+                result[(chapter,1)]='\n\n'.join(opening);opening=[]
+            chapter=roman(article.group(1) or article.group(2));section=None;continue
+        if chapter is None:continue
+        match=re.match(r'^(?:Section|Sec)\s*\.?\s*(\d+)\s*\.\s*',text,re.I)
+        if match:
+            section=int(match.group(1));key=(chapter,section)
+            if key in result:raise ValueError(f'Duplicate Rhode Island section {key}')
+            result[key]='\n\n'.join(opening+[text[match.end():]]) if opening else text[match.end():]
+            opening=[]
+        elif text:
+            if section is None:opening.append(text)
+            else:result[(chapter,section)]+='\n\n'+text
+    if sorted({ch for ch,_ in result})!=list(range(1,15)):raise ValueError('Incomplete Rhode Island constitution')
+    return result
+
+def hume_essay(filename,selector):
+    doc=html_body(ROOT/filename)
+    heading=doc.select_one(selector)
+    if not heading:raise ValueError(f'Hume essay heading missing: {selector}')
+    if heading.name not in ('h2','h3'):heading=heading.find_parent(['h2','h3'])
+    paragraphs=[];source_notes=[]
+    for node in heading.find_all_next(['p','h2','h3']):
+        if node.name in ('h2','h3'):break
+        if node.find_parent(class_='footnote'):
+            text=clean(node.get_text(' '))
+            if text:source_notes.append(text)
+            continue
+        for marker in node.select('.fnanchor, .pagenum, sup'):
+            marker.decompose()
+        text=clean(node.get_text(' '))
+        if text:paragraphs.append(text)
+    if len(paragraphs)<4:raise ValueError(f'Incomplete Hume essay: {selector}')
+    if source_notes:paragraphs[-1]+='\n\nSource edition notes:\n'+'\n'.join(source_notes)
+    return OrderedDict(((1,i),text) for i,text in enumerate(paragraphs,1))
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--remap-locke', action='store_true',
@@ -298,7 +356,9 @@ def main():
     parser.add_argument('--remap-rousseau', action='store_true',
                         help='Replace the old Rousseau structure with four books and actual chapters.')
     parser.add_argument('--founding-docs', action='store_true',
-                        help='Also extract and register Articles, Constitution Preamble, Constitution, and Amendments.')
+                        help='Also extract and register the U.S. Confederation Articles, Constitution Preamble, Constitution, and Amendments.')
+    parser.add_argument('--rhode-island', action='store_true', help='Extract and register the 1663 charter and 1842 constitution.')
+    parser.add_argument('--hume', action='store_true', help='Extract and register three Hume political essays.')
     args = parser.parse_args()
     works = [('1 Locke', locke_first(), 'english'), ('2 Locke', locke_second(), 'english'),
              ('Declaration', declaration(), 'english')]
@@ -306,8 +366,16 @@ def main():
     if args.founding_docs:
         preamble, constitution = constitution_parts()
         works.extend((name, corpus, 'english') for name, corpus in (
-            ('Articles', articles_of_confederation()), ('Preamble', preamble),
+            ('US Confederation Articles', articles_of_confederation()), ('Preamble', preamble),
             ('Constitution', constitution), ('Amendments', amendments())))
+    if args.rhode_island:
+        works.extend((name,corpus,'english') for name,corpus in (
+            ('RI Charter',rhode_island_charter()),('RI Constitution',rhode_island_constitution())))
+    if args.hume:
+        works.extend((name,hume_essay(filename,selector),'english') for name,filename,selector in (
+            ('Hume Contract','hume-political-discourses.html','#h213'),
+            ('Hume Government','hume-political-discourses.html','#h219'),
+            ('Hume Parliament','hume-essays.html','#OF_THE_INDEPENDENCY_OF_PARLIAMENT1')))
     prepared = works
     db = sqlite3.connect(ROOT.parent / 'translations.sqlite', timeout=30)
     try:

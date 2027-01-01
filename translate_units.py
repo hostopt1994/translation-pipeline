@@ -32,13 +32,18 @@ LITERARY_TRANSLATION_TEMPLATE = """Do a new translation of {reference} into cont
 
 CIVIC_TRANSLATION_TEMPLATE = """Render {reference} from {work} in clear, natural contemporary English, using the supplied original {language} text as the textual evidence. Preserve each sentence's meaning and its relationship to the surrounding argument; make the prose flow naturally without adding claims, modern political assumptions, or interpretations that the original does not support. Explain unfamiliar historical, legal, and political terms where necessary for a contemporary reader, and use notes for significant ambiguities and concepts that cannot be clarified accurately in the text. Favor a clarity in contemporary English communication, even if it means that phrase, sentence, or paragraph structures are altered, lengthened, or shortened. Translate everything in a vocabulary that is immediately comprehensible to the contemporary native English speaker; avoid archaic words or phrase structures. Preserve the author's distinctions, reasoning, qualifications, and exclusions even when they differ from contemporary ideas. Check the result against the supplied original for omissions, invented meanings, and misleading changes. Return only the rendered text and any explanatory notes."""
 
+AMENDMENT_TRANSLATION_TEMPLATE = CIVIC_TRANSLATION_TEMPLATE + """\n\nIf the amendment or a portion of it is not in force, render with strikeout, and have the note annotations explain in clear, natural, contemporary English the context and rationale for eliminating it."""
+
 CIVIC_SOURCE_LANGUAGES = {'1 Locke':'English', '2 Locke':'English',
                           'Declaration':'English', '1 Rousseau':'French','2 Rousseau':'French',
                           '3 Rousseau':'French','4 Rousseau':'French'}
 CIVIC_SOURCE_LANGUAGES.update({name: 'English' for name in
-                               ('Articles', 'Preamble', 'Constitution', 'Amendments')})
+                               ('US Confederation Articles', 'Preamble', 'Constitution', 'Amendments', 'RI Charter', 'RI Constitution', 'Hume Contract', 'Hume Government', 'Hume Parliament')})
 
 LITERARY_SOURCES = {
+    'Iliad': ('Homer, Iliad, Greek text edited by D. B. Monro and T. W. Allen, '
+              'Oxford Classical Texts, Editio Tertia (1908–1920), Perseus Digital Library, '
+              'urn:cts:greekLit:tlg0012.tlg001.perseus-grc2'),
     'Odyssey': ('Homer, Odyssey, Greek text edited by A. T. Murray (1919), '
                 'Perseus Digital Library, urn:cts:greekLit:tlg0012.tlg002.perseus-grc2'),
     'AthPol': ('Aristotle, Constitution of the Athenians, Greek text edited by '
@@ -47,23 +52,34 @@ LITERARY_SOURCES = {
     '1 Locke': 'John Locke, First Treatise of Government, 1764 English edition, Wikisource',
     '2 Locke': 'John Locke, Second Treatise of Government, English text, Project Gutenberg 7370',
     'Declaration': 'Declaration of Independence, English transcription, U.S. National Archives',
-    'Articles': 'Articles of Confederation, English transcription, U.S. National Archives',
+    'US Confederation Articles': 'Articles of Confederation, English transcription, U.S. National Archives',
     'Preamble': 'Preamble to the Constitution of the United States, English transcription, U.S. National Archives',
     'Constitution': 'Constitution of the United States, English transcription, U.S. National Archives',
     'Amendments': 'Amendments I–XXVII to the Constitution of the United States, English transcriptions, U.S. National Archives',
+    'RI Charter': 'Rhode Island Royal Charter of 1663, English, The Federal and State Constitutions, Wikisource',
+    'RI Constitution': 'Rhode Island Constitution of 1842, English, The Federal and State Constitutions, Wikisource',
+    'Hume Contract': 'David Hume, Of the Original Contract, Political Discourses, Project Gutenberg 59792',
+    'Hume Government': 'David Hume, Of the First Principles of Government, Political Discourses, Project Gutenberg 59792',
+    'Hume Parliament': 'David Hume, Of the Independency of Parliament, Essays, Project Gutenberg 36120',
     **{f'{book} Rousseau': 'Jean-Jacques Rousseau, Du contrat social, 1762 French edition, Wikisource'
        for book in range(1,5)},
 }
 LITERARY_WORK_NAMES = {
+    'Iliad': "Homer's Iliad",
     'Odyssey': "Homer's Odyssey",
     'AthPol': "Aristotle's Constitution of the Athenians",
     '1 Locke': "John Locke's First Treatise of Government",
     '2 Locke': "John Locke's Second Treatise of Government",
     'Declaration': 'the United States Declaration of Independence',
-    'Articles': 'the Articles of Confederation',
+    'US Confederation Articles': 'the Articles of Confederation',
     'Preamble': 'the Preamble to the Constitution of the United States',
     'Constitution': 'the Constitution of the United States',
     'Amendments': 'the Amendments to the Constitution of the United States',
+    'RI Charter': 'the Rhode Island Royal Charter of 1663',
+    'RI Constitution': 'the Rhode Island Constitution of 1842',
+    'Hume Contract': 'David Hume’s Of the Original Contract',
+    'Hume Government': 'David Hume’s Of the First Principles of Government',
+    'Hume Parliament': 'David Hume’s Of the Independency of Parliament',
     **{f'{book} Rousseau': f"Jean-Jacques Rousseau's Du contrat social, Book {book}"
        for book in range(1,5)},
 }
@@ -439,7 +455,7 @@ def index_prompt(row, raw):
         source_unit=('paragraph' if row['book'] in CIVIC_SOURCE_LANGUAGES else
                      'line')
         address_rule=(
-            'Use chapter:verse addresses. For Locke, use the treatise chapter number as chapter and Locke’s original numbered section as verse. For Rousseau, use the original chapter number and the paragraph number within that chapter. For the Declaration, use chapter 1 and the paragraph number. For the Articles of Confederation, use the original Article number as chapter and the paragraph number within that Article as verse. For the Constitution, use the original Article number as chapter and the original Section number as verse. For the Preamble, use 1:1. For Amendments, use the amendment number as chapter and the original Section number as verse; an amendment without numbered sections uses verse 1.'
+            'Use chapter:verse addresses. For Locke, use the treatise chapter number as chapter and Locke’s original numbered section as verse. For Rousseau, use the original chapter number and the paragraph number within that chapter. For the Declaration and RI Charter, use chapter 1 and the paragraph number. For RI Constitution, use the article number as chapter and its section number as verse; an unnumbered article uses verse 1. For the Articles of Confederation, use the original Article number as chapter and the paragraph number within that Article as verse. For the Constitution, use the original Article number as chapter and the original Section number as verse. For the Preamble, use 1:1. For Amendments, use the amendment number as chapter and the original Section number as verse; an amendment without numbered sections uses verse 1.'
             if row['book'] in CIVIC_SOURCE_LANGUAGES else
             f'For each paragraph, estimate only its starting source {source_unit} in chapter:verse form (exactly two numbers, for example 1:25).')
         return f'''Index this existing literary translation for a database; do not translate or rewrite it.
@@ -700,7 +716,10 @@ def run(args):
                                              parse_verse(row['start'])<=k<=parse_verse(row['end'])))
         # Never build a prompt from an arbitrary verse, an indexing span, or a truncated unit.
         assert row['reference'] == full_unit_reference(row)
-        if row['book'] in CIVIC_SOURCE_LANGUAGES:
+        if row['book']=='Amendments':
+            prompt=AMENDMENT_TRANSLATION_TEMPLATE.format(reference=full_unit_reference(row),
+                    work=LITERARY_WORK_NAMES[row['book']],language=CIVIC_SOURCE_LANGUAGES[row['book']])+'\n\n'+original
+        elif row['book'] in CIVIC_SOURCE_LANGUAGES:
             prompt=CIVIC_TRANSLATION_TEMPLATE.format(reference=full_unit_reference(row),
                     work=LITERARY_WORK_NAMES[row['book']],language=CIVIC_SOURCE_LANGUAGES[row['book']])+'\n\n'+original
         elif row['book'] in LITERARY_SOURCES:

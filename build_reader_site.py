@@ -3,8 +3,10 @@
 from __future__ import annotations
 import argparse
 import csv
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import urllib.parse
@@ -85,11 +87,32 @@ def translation_fingerprints(db):
         result.setdefault(book,[]).append((start,end,digest))
     return result
 
+def render_book(task):
+    book,chapters,source,catalog,contents=task
+    print(f'Rendering {app.BOOK_FULL_NAMES.get(book,book)}...',flush=True)
+    with app.db_open() as db:
+        with open(source,encoding='utf-8',newline='') as f:
+            refs=[app.verse(row['ref']) for row in csv.DictReader(f,delimiter='\t')]
+        latest=db.execute('''SELECT MAX(id),start_verse,end_verse FROM translations
+            WHERE book=? AND status='complete' GROUP BY start_verse,end_verse ORDER BY start_verse''',(book,)).fetchall()
+        context={'db':db,'refs':refs,'latest':latest,'contents':('',contents)}
+        for chapter in chapters:
+            target=OUT/book/f'{chapter}.html'
+            target.parent.mkdir(parents=True,exist_ok=True)
+            page=staticize(app.reader_page(book,chapter,show_translation_link=False,export_context=context),book,chapter,catalog)
+            temporary=target.with_suffix(target.suffix+'.tmp')
+            temporary.write_text(page,encoding='utf-8')
+            temporary.replace(target)
+    db.close()
+    return len(chapters)
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Export all changed reader pages or selected books and chapters.')
     parser.add_argument('--book',action='append',default=[],metavar='BOOK',help='Export every chapter in a book; repeat to select multiple books.')
     parser.add_argument('--page',action='append',default=[],metavar='BOOK:CHAPTER',help='Export one chapter; repeat to select multiple pages.')
+    parser.add_argument('--jobs',type=int,default=min(4,os.cpu_count() or 1),help='Number of books to render concurrently (default: up to 4).')
     args=parser.parse_args(argv)
+    if args.jobs<1:parser.error('--jobs must be at least 1')
     OUT.mkdir(parents=True,exist_ok=True)
     previous=load_manifest()
     with app.db_open() as db:
@@ -127,7 +150,7 @@ def main(argv=None):
                              file_hash(ROOT/'reader_notes_sync.js')))
     catalog_hash=json_hash((catalog,contents_markup))
     next_pages=dict(previous.get('pages',{})) if selective else {}
-    rebuilt=0;skipped=0;source_hashes={}
+    rebuilt=0;skipped=0;source_hashes={};render_jobs={}
     for (book,chapter),(tsv,chapters) in page_sources.items():
         if selective and (book,chapter) not in chosen:continue
         rel=f'{book}/{chapter}.html';target=OUT/rel
@@ -144,12 +167,15 @@ def main(argv=None):
         if not selective and previous.get('pages',{}).get(rel)==fingerprint and target.is_file():
             skipped+=1
             continue
-        target.parent.mkdir(parents=True,exist_ok=True)
-        page=staticize(app.reader_page(book,chapter,show_translation_link=False),book,chapter,catalog)
-        temporary=target.with_suffix(target.suffix+'.tmp')
-        temporary.write_text(page,encoding='utf-8')
-        temporary.replace(target)
-        rebuilt+=1
+        render_jobs.setdefault(book,[]).append(chapter)
+    tasks=[(book,chapters,str(page_sources[(book,chapters[0])][0]),catalog,contents_markup)
+           for book,chapters in render_jobs.items()]
+    if args.jobs==1:
+        for task in tasks:rebuilt+=render_book(task)
+    else:
+        with ProcessPoolExecutor(max_workers=args.jobs) as executor:
+            futures=[executor.submit(render_book,task) for task in tasks]
+            for future in as_completed(futures):rebuilt+=future.result()
     for stale in (() if selective else set(previous.get('pages',{}))-set(next_pages)):
         target=OUT/stale
         if target.is_file():target.unlink()

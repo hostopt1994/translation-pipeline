@@ -178,7 +178,7 @@ def parse_perseus_tei(path):
          +', '.join(omitted_fragments),file=sys.stderr)
   return OrderedDict(sorted(lines.items())),paragraphs
  for section in root.iter():
-  if name(section.tag)!='div' or section.get('subtype')!='book':continue
+  if name(section.tag)!='div' or (section.get('subtype') or '').casefold()!='book':continue
   book=int(section.get('n'))
   for line in section.iter():
    if name(line.tag)!='l' or not line.get('n'):continue
@@ -188,7 +188,7 @@ def parse_perseus_tei(path):
    text=tidy(content(line))
    if not text:raise ValueError('Empty TEI line: '+fmt(key))
    lines[key]=text
-   if any(name(x.tag)=='milestone' and x.get('unit')=='para' for x in line.iter()):paragraphs.add(key)
+   if any(name(x.tag)=='milestone' and (x.get('unit') or '').casefold()=='para' for x in line.iter()):paragraphs.add(key)
  if not lines:raise ValueError('No numbered book/line text found in TEI file')
  return OrderedDict(sorted(lines.items())),paragraphs
 
