@@ -1,0 +1,22 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+Hume Contract,1,1:1,1:2,2,277,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,2,1:3,1:3,1,300,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,3,1:4,1:4,1,299,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,4,1:5,1:5,1,193,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,5,1:6,1:6,1,319,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,6,1:7,1:9,3,393,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,7,1:10,1:13,4,254,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,8,1:14,1:16,3,328,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,9,1:17,1:19,3,226,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,10,1:20,1:21,2,369,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,11,1:22,1:24,3,311,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,12,1:25,1:26,2,180,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,13,1:27,1:28,2,421,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,14,1:29,1:31,3,273,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,15,1:32,1:33,2,276,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,16,1:34,1:35,2,316,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,17,1:36,1:37,2,334,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,18,1:38,1:39,2,305,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,19,1:40,1:41,2,249,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,20,1:42,1:42,1,128,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+Hume Contract,21,1:43,1:44,2,408,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional

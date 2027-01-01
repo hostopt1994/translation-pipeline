@@ -1,0 +1,23 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+RI Constitution,1,1:1,1:3,3,395,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,2,1:4,1:10,7,383,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,3,1:11,1:23,13,367,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,4,2:1,2:1,1,302,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,5,2:2,2:2,1,579,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Constitution,6,2:3,2:6,4,354,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,7,3:1,3:1,1,16,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,8,4:1,4:6,6,358,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,9,4:7,4:14,8,309,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,10,4:15,4:18,4,193,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,11,5:1,5:2,2,159,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,12,6:1,6:4,4,145,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,13,7:1,7:12,12,449,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,14,8:1,8:4,4,353,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,15,8:5,8:6,2,239,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Constitution,16,8:7,8:10,4,290,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,17,9:1,9:6,6,371,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,18,10:1,10:7,7,407,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,19,11:1,11:3,3,155,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,20,12:1,12:4,4,177,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,21,13:1,13:1,1,216,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
+RI Constitution,22,14:1,14:4,4,336,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional

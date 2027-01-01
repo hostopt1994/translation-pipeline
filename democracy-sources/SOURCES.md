@@ -1,5 +1,12 @@
 # Source editions
 
+Three David Hume essays can be registered with `python3 setup_civic_works.py --hume`. Each uses chapter 1 and sequential paragraph references. `Hume Contract` and `Hume Government` use [Project Gutenberg 59792](https://www.gutenberg.org/ebooks/59792); `Hume Parliament` uses [Project Gutenberg 36120](https://www.gutenberg.org/ebooks/36120). The text is original English. The separately headed editorial notes in the Political Discourses edition are excluded; notes in the Parliament edition are retained as source notes.
+
+The Rhode Island works are registered with `python3 setup_civic_works.py --rhode-island`:
+
+- `rhode-island-charter.html`: [1663 Royal Charter](https://en.wikisource.org/wiki/The_Federal_and_State_Constitutions/Charter_of_Rhode_Island_and_Providence_Plantations%E2%80%941663), original English transcription in *The Federal and State Constitutions*; lookup `RI Charter`, chapter 1 and sequential source paragraphs.
+- `rhode-island-constitution-1842.html`: [1842 constitution](https://en.wikisource.org/wiki/The_Federal_and_State_Constitutions/Constitution_of_Rhode_Island%E2%80%941842), original English transcription in the same collection; lookup `RI Constitution`, original article and section numbers. The preamble is included with Article I, Section 1; unnumbered articles use section 1. Later amendments are excluded.
+
 These source files are registered in the local translation corpus. Run
 `python3 setup_civic_works.py` to prepare them in a fresh database; existing
 registrations are left intact. The extractor requires Beautiful Soup 4.
@@ -14,7 +21,9 @@ registrations are left intact. The extractor requires Beautiful Soup 4.
   - `bill-of-rights.html`: [National Archives Bill of Rights transcription](https://www.archives.gov/founding-docs/bill-of-rights-transcript), used for Amendments I–X.
   - `amendments-11-27.html`: [National Archives transcription of Amendments XI–XXVII](https://www.archives.gov/founding-docs/amendments-11-27).
 
-The new lookup names are `Articles`, `Preamble`, `Constitution`, and `Amendments`. `Articles` uses the original Article number as chapter and sequential source paragraphs as verses. `Preamble` is kept separate so the Constitution's original Article and Section numbers remain unchanged. `Constitution` uses Article numbers as chapters and Section numbers as verses. `Amendments` uses amendment numbers as chapters and Section numbers as verses; amendments without numbered sections use verse 1. The Bill of Rights is included as Amendments I–X, not duplicated as a second book.
+The lookup names are `US Confederation Articles`, `Preamble`, `Constitution`, and `Amendments`. `US Confederation Articles` uses the original Article number as chapter and sequential source paragraphs as verses. `Preamble` is kept separate so the Constitution's original Article and Section numbers remain unchanged. `Constitution` uses Article numbers as chapters and Section numbers as verses. `Amendments` uses amendment numbers as chapters and Section numbers as verses; amendments without numbered sections use verse 1. The Bill of Rights is included as Amendments I–X, not duplicated as a second book.
+
+For the Articles of Confederation, extraction stops after the ratification text in Article XIII and excludes National Archives webpage footer text.
 
 Extraction details:
 

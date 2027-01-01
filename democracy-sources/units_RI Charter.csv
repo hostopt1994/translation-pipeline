@@ -1,0 +1,12 @@
+book,unit,start,end,verses,words,primary_language,secondary_language,boundary_type,boundary_evidence,boundary_note,status
+RI Charter,1,1:1,1:1,1,489,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Charter,2,1:2,1:2,1,502,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Charter,3,1:3,1:3,1,360,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Charter,4,1:4,1:4,1,319,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Charter,5,1:5,1:5,1,938,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Charter,6,1:6,1:6,1,414,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Charter,7,1:7,1:7,1,438,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,provisional
+RI Charter,8,1:8,1:8,1,638,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Charter,9,1:9,1:9,1,863,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Charter,10,1:10,1:10,1,1183,english,,editorial_paragraph,source section or paragraph boundary,heuristic; review speech and sentence context,oversize_single_verse
+RI Charter,11,1:11,1:12,2,4,english,,book_boundary,end of source chapter,heuristic; review speech and sentence context,provisional
