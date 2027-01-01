@@ -166,6 +166,10 @@ def parse_reader_reference(value):
 
 INLINE=re.compile(r'\[([^\]]+)]\(((?:https?://|mailto:)[^)]+)\)|\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\ue000(\d+)\ue001|\[(\d+)\]|\[([A-Za-z])\]')
 
+def normalize_markdown_note_references(text):
+    """Treat Markdown footnote references and definitions as numbered notes."""
+    return re.sub(r'\[\^(\d+)\](?::[ \t]*)?',lambda m:f'[{m.group(1)}]',text or '')
+
 def strip_unpaired_asterisks(text):
     superscripts='⁰¹²³⁴⁵⁶⁷⁸⁹'
     def marker_ends(index):
@@ -222,17 +226,27 @@ def emphasis_text_map(value):
 
 def restore_note_emphasis(raw,notes):
     """Restore italics from the raw notes section into indexed note fields."""
+    raw=normalize_markdown_note_references(raw)
     heading=re.search(r'(?im)^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?Notes(?:\*\*|__)?[ \t]*$',raw or '')
     if not notes:return
+    # A single note may be introduced inline rather than under a Notes heading.
+    inline_note=re.search(r'(?im)^[ \t]*(?:\*\*|__)?Note(?:\*\*|__)?\s*:(?:\*\*|__)?[ \t]*(\S[^\n]*(?:\n(?!\s*\n)[^\n]+)*)',raw or '')
+    if inline_note:
+        entry=inline_note.group(1).strip()
+        visible=emphasis_text_map(entry)[0]
+        for note in notes:
+            needle=emphasis_text_map(clean_note_text(note['note']))[0]
+            if len(needle)>=12 and needle[:min(80,len(needle))] in visible:
+                note['display_note']=entry
     # Match indexed notes to complete raw entries so punctuation, formatting,
     # and paragraph boundaries come from the text the model returned.
     if heading:
         source_notes=(raw or '')[heading.end():]
     else:
-        first_note=re.search(r'(?m)^[ \t]*(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\])\s+\S',raw or '')
+        first_note=re.search(r'(?m)^[ \t]*(?:(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\])\s+|[-*+]\s+(?=(?:\*\*|__)\d+:\d+))\S',raw or '')
         if not first_note:return
         source_notes=(raw or '')[first_note.start():]
-    entry_marker=re.compile(r'(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s+|\[\d+\]\s*)')
+    entry_marker=re.compile(r'(?m)^[ \t]*(?:[-*+]\s+|\d+[.)]\s+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s+|\[\d+\]\s*|(?=(?:\*\*|__)\d+(?:[.)]\s+|:\d+)))')
     entries=list(entry_marker.finditer(source_notes))
     candidates=[source_notes[m.end():entries[i+1].start() if i+1<len(entries) else len(source_notes)].strip()
                 for i,m in enumerate(entries)]
@@ -443,7 +457,7 @@ def markdown_html(markdown,prefix='',suffix='',footnotes=None,ref_counts=None,al
     return ''.join(rendered)
 
 def clean_note_text(text,remove_bare_marker=False):
-    text=(text or '').strip()
+    text=normalize_markdown_note_references(text).strip()
     marker=re.compile(r'^(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\[\d+\])\s*')
     while True:
         match=marker.match(text)
@@ -462,14 +476,24 @@ def verse_only_note_header(text):
 
 def strip_leading_verse_note_header(text):
     text=(text or '').lstrip()
+    # A bold heading made solely of verse numbers can include mixed lists and
+    # ranges, such as **11–12, 14:**. Keep ordinary numeric note prose intact.
+    bare_address=r'\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?'
+    bare_list=bare_address+r'(?:\s*,\s*'+bare_address+r')*'
+    bare_heading=re.match(r'^(\*\*|__)\s*'+bare_list+r'\s*[:.]?\s*\1\s*[:.\-–—]?\s*',text)
+    if bare_heading:return text[bare_heading.end():].lstrip()
+    bare_labeled=re.match(r'^(\*\*|__)\s*'+bare_list+r'\s+[-–—]\s+(?=\S)',text)
+    if bare_labeled:return bare_labeled.group(1)+text[bare_labeled.end():]
     # References can be bolded alone or share bold formatting with the note
     # heading. Retain any formatting that also applies to the heading.
     reference=r'(?:(?:in\s+)?verses?\s+\d+(?::\d+)?|\d+:\d+|\d+\s*[-–—]\s*\d+)(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?)*'
     bold=re.match(r'^(\*\*|__)('+reference+r')\s*[:.\-–—]?\s*(\1)(?:\s*[:.\-–—]\s*|\s+|$)',text,re.I)
     if bold:return text[bold.end():].lstrip()
-    shared=re.match(r'^(\*\*|__)('+reference+r')\s*[:.\-–—]\s*(?=\S)',text,re.I)
+    shared=re.match(r'^(\*\*|__)('+reference+r')\s*[:,.\-–—]\s*(?=\S)',text,re.I)
     if shared:return shared.group(1)+text[shared.end():]
-    plain=re.match(r'^'+reference+r'\s*[:.\-–—]\s*',text,re.I)
+    shared_space=re.match(r'^(\*\*|__)('+reference+r')\s+(?=\S)',text,re.I)
+    if shared_space:return shared_space.group(1)+text[shared_space.end():]
+    plain=re.match(r'^'+reference+r'\s*[:,.\-–—]\s*',text,re.I)
     if plain:return text[plain.end():].lstrip()
     original=text
     wrapped=re.match(r'^(?:\*\*|__)(.+?)(?:\*\*|__)(?=\s|[.:]|$)',text)
@@ -493,10 +517,30 @@ def strip_outer_note_header_quotes(term):
         return inner.strip()
     return value
 
+def strip_note_heading_verse_reference(text):
+    """Remove a parenthesized verse reference immediately after a heading."""
+    address=r'\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?'
+    reference=r'\(\s*(?:verses?\s+)?'+address+r'(?:\s*,\s*'+address+r')*\s*\)'
+    text=re.sub(r'^(\s*(?:\*\*[^\n]*?\*\*|__[^\n]*?__|[^\n:]{1,160}?))\s*'+reference+r'(?=\s*[:.])',
+                r'\1',text or '',count=1,flags=re.I)
+    chapter_address=r'\d+:\d+(?:\s*[-–—]\s*\d+(?::\d+)?)?'
+    parenthetical=r'\(\s*'+chapter_address+r'(?:\s*,\s*'+address+r')*\s*\)'
+    return re.sub(r'^(\s*(?:\*\*|__)[^\n]*?)\s*'+parenthetical+r'(?=\s*[:.]?\s*(?:\*\*|__))',
+                  r'\1',text,count=1,flags=re.I)
+
+def bold_initial_note_term(text,term):
+    """Emphasize an initial italicized indexed term as a note key."""
+    key=(term or '').strip().strip('*_').strip().strip('“”‘’"\'')
+    if not key:return text
+    pattern=r'^(\s*)(\*(?!\*)|_(?!_))('+re.escape(key)+r')\2(?=\W|$)'
+    return re.sub(pattern,lambda match:match.group(1)+'**'+match.group(3)+'**',
+                  text,count=1,flags=re.I)
+
 def render_note(number,term,body,identifier=None,ref_id=None,raw_note=None,
                 footnotes=None,ref_counts=None):
     footnotes=footnotes or {};ref_counts=ref_counts if ref_counts is not None else {}
     term=clean_note_text(term,remove_bare_marker=True)
+    term=strip_note_heading_verse_reference(strip_leading_verse_note_header(term))
     term=strip_outer_note_header_quotes(term)
     body=clean_note_text(body)
     if verse_only_note_header(term):term=''
@@ -507,11 +551,15 @@ def render_note(number,term,body,identifier=None,ref_id=None,raw_note=None,
     link_id=f' id="{html.escape(ref_id,quote=True)}"' if ref_id else ''
     link=f'<a href="#{html.escape(ref_id,quote=True)}-1"{link_id}>{number}.</a>' if ref_id else f'{number}.'
     if raw_note:
-        raw_note=strip_leading_verse_note_header(raw_note)
+        # In **1. Heading:** the number labels the note; retain bold on the
+        # actual heading after the reader supplies its own number.
+        raw_note=re.sub(r'^(\*\*|__)\s*\d+[.)]\s+(?=\S)',r'\1',raw_note)
+        raw_note=strip_note_heading_verse_reference(strip_leading_verse_note_header(raw_note))
+        raw_note=bold_initial_note_term(raw_note,term)
         return f'<div class="footnote"{target}>{markdown_html(raw_note,prefix=link+" ",footnotes=footnotes,ref_counts=ref_counts)}</div>'
     rendered_term=inline_markup(term,footnotes=footnotes,ref_counts=ref_counts) if term else ''
     heading=f' {rendered_term}' if term else ''
-    body=re.sub(r'^\((?:verse|verses)\s+\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+)*\)\s*', '', body, flags=re.IGNORECASE)
+    body=re.sub(r'^\((?:verse|verses)\s+\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?(?:\s*,\s*\d+(?::\d+)?(?:\s*[-–—]\s*\d+(?::\d+)?)?)*\)\s*', '', body, flags=re.IGNORECASE)
     if not term:
         content=markdown_html(body,prefix=link+' ',footnotes=footnotes,ref_counts=ref_counts)
         if not content:content=link
@@ -575,7 +623,7 @@ REQUESTED_UNIT_OVERRIDES={
             ('11:26','11:47'),('12:20','12:41'),('14:1','14:17'),
             ('15:1','15:29'),('23:1','23:20'),('27:1','27:34'),
             ('28:1','28:21')],
-    '2Chr':[('3:1','3:17'),('4:1','4:22'),('5:1','5:10')],
+    '2Chr':[('3:1','3:17'),('4:1','4:22'),('5:1','5:10'),('10:1','10:14'),('10:15','10:19')],
     'Ezra':[('4:8','4:16'),('4:17','4:22'),('5:6','5:17'),('6:1','6:12'),('9:3','10:1')],
     'Job':[('30:28','31:8')],
     'Jer':[('42:18','42:22'),('43:1','43:7'),('43:8','43:13'),('44:1','44:6')],
@@ -1298,7 +1346,7 @@ def strip_literary_edition_markers(book,spans):
 
 def note_reference_number(term):
     """Read an explicit numeric marker stored as a note heading."""
-    value=(term or '').strip()
+    value=normalize_markdown_note_references(term).strip()
     superscript='⁰¹²³⁴⁵⁶⁷⁸⁹'
     if value and all(char in superscript for char in value):
         return int(value.translate(str.maketrans(superscript,'0123456789')))
@@ -1352,14 +1400,16 @@ def group_anchored_notes(notes):
     """Combine identical note text while retaining every source ordinal and anchor."""
     groups=[];by_content={}
     for ordinal,start,end,term,body in notes:
-        key=((term or '').strip(),(body or '').strip())
+        term=normalize_markdown_note_references(term)
+        key=(body or '').strip() or ('empty',ordinal)
         group=by_content.get(key)
         if group is None:
-            group={'ordinal':ordinal,'ordinals':[],'anchors':[],'term':term or '','note':body or ''}
+            group={'ordinal':ordinal,'ordinals':[],'anchors':[],'anchor_terms':[],'term':term or '','note':body or ''}
             by_content[key]=group;groups.append(group)
         if ordinal not in group['ordinals']:group['ordinals'].append(ordinal)
         anchor=(start,end)
         if anchor not in group['anchors']:group['anchors'].append(anchor)
+        if (start,end,term) not in group['anchor_terms']:group['anchor_terms'].append((start,end,term))
     return groups
 
 def omitted_verse_note_rows(book,start,end,available_refs,existing_rows):
@@ -1557,7 +1607,9 @@ def restore_raw_note_markers(raw,spans,notes,initial_chapter=None):
 
 def prepare_note_markers(spans,notes,preamble='',preamble_address=None,raw=None):
     """Insert missing note references and return each note's first text position."""
-    display_spans=[list(s) for s in spans]
+    raw=normalize_markdown_note_references(raw)
+    preamble=normalize_markdown_note_references(preamble)
+    display_spans=[[s[0],s[1],normalize_markdown_note_references(s[2])] for s in spans]
     # Index responses sometimes add or duplicate quote prefixes. Where the raw
     # text explicitly starts the same verse range with quotes, use its prefix
     # before tracking speech across rendered verse breaks.
@@ -1603,10 +1655,13 @@ def prepare_note_markers(spans,notes,preamble='',preamble_address=None,raw=None)
         explicit.update(number for marker in pattern.finditer(span[2])
                         if (number:=canonical_marker(marker)) is not None)
     for note in notes:
-        if note['ordinal'] in explicit:continue
+        if note['ordinal'] in explicit and len(note['ordinals'])==1:continue
         if not note_has_association_term(note['term']):continue
-        for start,end in note['anchors']:
-            place_note_marker(searchable,start,end,note['term'],note['ordinal'],1 if display_preamble else 0)
+        for start,end,term in note.get('anchor_terms',[(s,e,note['term']) for s,e in note['anchors']]):
+            if any(verse(span[0])<=verse(end) and verse(span[1])>=verse(start)
+                   and any(canonical_marker(marker)==note['ordinal'] for marker in pattern.finditer(span[2]))
+                   for span in searchable):continue
+            place_note_marker(searchable,start,end,term,note['ordinal'],1 if display_preamble else 0)
     def canonicalize_markers(text):
         def replace(marker):
             number=canonical_marker(marker)
@@ -1680,6 +1735,8 @@ def extract_preverse_text(raw,start,spans=None):
 
 def split_spans_by_raw_verses(raw,spans):
     """Split an indexed span at raw verse markers when its text covers them exactly."""
+    raw=normalize_markdown_note_references(raw)
+    spans=[(s[0],s[1],normalize_markdown_note_references(s[2])) for s in spans]
     if not raw or not spans:return spans
     lines=raw.splitlines(keepends=True);body_end=len(lines)
     for index,line in enumerate(lines):
@@ -2029,11 +2086,13 @@ def reader_contents_markup(db,final_only=True):
 TRANSLATION_NOTES_TEXT = """\
 This work is an act of devotion. It freely gives scriptures in common, contemporary language to readers.
 
-This work makes use of AI to perform the basic function of translation. Without AI, it would have been impossible for an individual to produce the translation you see here. The translation process is fully auditable, having been developed with fully open-source-ecosystem tools and materials. The project is hosted on GitHub, where you can examine the prompts and code used to produce it.
-
 The conveyance of meaning of the original texts to the contemporary reader is chosen over the preservation of specific traditional, historical, poetic, or legal forms, as without the conveyance of meaning, there is no communication. Translations that emphasize these other things, as well as the original texts themselves, are already accessible elsewhere for those who want them.
 
 There are specific choices made about how to render divine names in this text. The personal name of God is rendered "Yahweh". "Yahweh" is the English rendering of the most widely-accepted pronounciation of the tetragrammaton YHWH. The English tradition of rendering YHWH "LORD" is archaic, and furthermore does not communicate the personal sense of the name. *Adonai* is rendered "Sovereign" and *Elyon* is rendered "Most High" when referring to the divine. *Elohim* and *Eloah* are rendered "God". Similar translation choices are made for the Greek.
+
+The notes are made specifically to convey meanings of words and text that would not be immediately familiar to the contemporary English speaker.
+
+This work makes use of AI to perform the basic functions of translation and note-making. Without AI, it would have been impossible for an individual to produce the translations and notes you see here. The translation process is fully auditable, having been developed with fully open-source-ecosystem tools and materials. The project is hosted on GitHub, where you can examine the prompts and code used to produce it.
 
 The spiritual lineage of this product comes out of the Reformation. However, the purpose here - to enable people to read in their common, contemporary, native language - is an officially sanctioned purpose. It ought to be, therefore, acceptable to both Catholics and Protestants.
 
@@ -2047,7 +2106,7 @@ An Android reader app has also been made. Email if you want to try it, as there 
 def reader_notes_browser_ui(book):
     """Browse personal notes stored by the reader on this device."""
     menu='''<div class="reader-menu"><button type="button" class="reader-menu-toggle" aria-label="More options" aria-haspopup="true" aria-expanded="false">⋮</button><div class="reader-menu-options" hidden><button type="button" id="reader-contents-open">Contents</button><button type="button" data-notes-scope="book">Notes - This Book</button><button type="button" data-notes-scope="all">Notes - All</button><button type="button" id="reader-notes-sync">Sync Notes with Google Drive</button><span id="reader-notes-sync-status" aria-live="polite"></span><button type="button" id="reader-translation-notes-open">Translation Notes</button><button type="button" id="reader-about-open">About Common Texts</button></div></div>'''
-    dialog='''<dialog id="reader-notes-list-dialog" class="reader-notes-list-dialog" aria-labelledby="reader-notes-list-title"><header class="reader-note-heading"><h2 id="reader-notes-list-title">Notes</h2><button type="button" class="reader-notes-list-close">Close</button></header><p class="reader-notes-list-instructions">(Click on verse/paragraph numbers to add notes.)</p><div class="reader-notes-list"></div></dialog>'''
+    dialog='''<dialog id="reader-notes-list-dialog" class="reader-notes-list-dialog" aria-labelledby="reader-notes-list-title"><header class="reader-note-heading"><h2 id="reader-notes-list-title">Notes</h2><button type="button" class="reader-notes-list-close">Close</button></header><p class="reader-notes-list-instructions">(Click on verse/paragraph numbers in the reader to add notes.)</p><div class="reader-notes-list"></div></dialog>'''
     dialog+='''<dialog id="reader-about" class="reader-notes-list-dialog"><header class="reader-note-heading"><h2>Common Texts</h2><button type="button" id="reader-about-close">Close</button></header><p>© 2027 Jonathan Rodriguez, Son of God.</p><p><strong>Project source code:</strong> Licensed under the <a href="https://opensource.org/license/mit/">MIT License</a>. You may use, copy, modify, publish, distribute, sublicense, and sell copies of the code, provided you include the copyright and permission notice with copies or substantial portions. The code is provided without warranty.</p><p><strong>Original translations and built-in explanatory notes:</strong> Licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)</a>. You may share and adapt them, including commercially, if you credit Jonathan Rodriguez, Son of God, link to the license, identify changes, and license adaptations under CC BY-SA 4.0 or a compatible license.</p><p>These grants cover only material Common Texts can license. They do not relicense public-domain works, third-party source editions, third-party code, or other material carrying separate notices; preserve each source’s own attribution and license terms. User-created personal notes are not part of the built-in translation and note license.</p><p>This corpus includes Scripture, Homer’s <em>Iliad</em> and <em>Odyssey</em>, Aristotle’s <em>Constitution of the Athenians</em>, political works by Locke, Rousseau, and Hume, and civic documents from the United States and Rhode Island.</p><p>Source editions include the <a href="https://github.com/openscriptures/morphhb">Open Scriptures Hebrew Bible</a>, <a href="https://sblgnt.com/">SBL Greek New Testament</a>, <a href="https://github.com/byztxt/ByzantineTextform">Robinson–Pierpont Greek New Testament</a>, <a href="https://github.com/PerseusDL/canonical-greekLit">Perseus Digital Library</a>, <a href="https://wikisource.org/">Wikisource</a>, <a href="https://www.gutenberg.org/">Project Gutenberg</a>, and the <a href="https://www.archives.gov/">U.S. National Archives</a>. Perseus Greek texts are CC BY-SA 4.0: credit Perseus and the edition, link to the source repository, and offer corrections to Perseus. Other editions have their own attribution and license requirements.</p></dialog>'''
     dialog+=f'''<dialog id="reader-translation-notes" class="reader-notes-list-dialog" aria-labelledby="reader-translation-notes-title"><header class="reader-note-heading"><h2 id="reader-translation-notes-title">Translation Notes</h2><button type="button" id="reader-translation-notes-close" class="reader-notes-list-close">Close</button></header><div class="reader-translation-notes-content">{markdown_html(TRANSLATION_NOTES_TEXT)}</div></dialog>'''
     script=r'''(()=>{
@@ -3082,6 +3141,8 @@ def reader_page(book='Gen',chapter=1,initial_verse=None,reference_value=None,sho
                     label_start=f'{original[0]}:{original[1]}'
                     explicit_end=literary_labels.get(tid,{}).get(original,original)
                     label_end=f'{explicit_end[0]}:{explicit_end[1]}'
+                elif verse(label_start)[0]<chapter<=verse(label_end)[0]:
+                    label_start=f'{chapter}:1'
                 label=display_verse_label(label_start,label_end,chapter)
                 verse_key=f'{address[0]}:{address[1]}'
                 note_key=(f' data-note-verse="{label_start}" data-note-end-verse="{literary_note_ends[tid][address]}"'
